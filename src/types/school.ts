@@ -1,7 +1,14 @@
 export type UserRole = 'admin' | 'teacher' | 'student';
 
+export interface AuthUser {
+  username: string;
+  role: UserRole;
+  displayName: string;
+}
+
 export type PortalTab =
   | 'dashboard'
+  | 'teachers'
   | 'admissions'
   | 'students'
   | 'attendance'
@@ -53,17 +60,19 @@ export interface Student {
   studentId: string;
   roll: number;
   name: string;
+  gender?: 'boy' | 'girl';
   className: string;
   section: string;
   guardianName: string;
   guardianPhone: string;
-  guardianEmail?: string;
   bloodGroup: string;
   dob: string;
   address: string;
   status: 'active' | 'inactive' | 'graduated';
   admissionDate: string;
   attendanceRate: number;
+  loginId?: string;
+  password?: string;
 }
 
 export interface Teacher {
@@ -76,6 +85,8 @@ export interface Teacher {
   email: string;
   joinDate: string;
   status: 'active' | 'on-leave';
+  loginId?: string;
+  password?: string;
 }
 
 export interface Notice {
@@ -104,7 +115,6 @@ export interface AdmissionApplication {
   applyingClass: string;
   guardianName: string;
   guardianPhone: string;
-  guardianEmail?: string;
   previousSchool: string;
   dob: string;
   address: string;
@@ -208,17 +218,6 @@ export interface AutomationLog {
   type: AutomationLogType;
   message: string;
   target: string;
-}
-
-export interface EmailOutboxEntry {
-  id: string;
-  timestamp: string;
-  to: string;
-  studentName: string;
-  category: string;
-  subject: string;
-  status: 'sent' | 'failed' | 'queued_no_smtp';
-  error?: string;
 }
 
 export const SCHOOL_CLASSES = [

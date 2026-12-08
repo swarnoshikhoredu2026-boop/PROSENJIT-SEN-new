@@ -1,41 +1,34 @@
 import React, { useState } from 'react';
 import {
-  LayoutDashboard,
-  UserPlus,
+  Home,
   Users,
+  UserPlus,
   ClipboardCheck,
   Award,
   Wallet,
   CalendarDays,
   IdCard,
   BookOpen,
-  Globe,
+  Megaphone,
   Cpu,
   Menu,
   X,
-  ChevronLeft,
-  ChevronRight,
   LogOut,
   ExternalLink,
-  ShieldCheck,
+  Search,
+  MessageCircle,
+  Bell,
+  Settings,
   GraduationCap,
-  UserCheck,
-  Clock,
-  KeyRound,
-  AlertCircle,
-  CheckCircle2,
 } from 'lucide-react';
 import { PortalTab, UserRole } from '../../types/school';
 import { useSchool } from '../../context/SchoolContext';
-import { AuthenticatedUser } from '../public/PortalLoginModal';
 
 interface PortalLayoutProps {
   activeTab: PortalTab;
   onSelectTab: (tab: PortalTab) => void;
   role: UserRole;
-  authUser: AuthenticatedUser | null;
-  authToken: string | null;
-  hasEnvAdminPassword: boolean;
+  onChangeRole: (role: UserRole) => void;
   onLogout: () => void;
   onBackToWebsite: () => void;
   children: React.ReactNode;
@@ -46,333 +39,179 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   roles: UserRole[];
-  group: 'মূল' | 'একাডেমিক' | 'পরিচালনা';
 }
 
-const NAV_ITEMS: NavItem[] = [
-  {
-    id: 'dashboard',
-    label: 'ড্যাশবোর্ড',
-    icon: LayoutDashboard,
-    roles: ['admin', 'teacher'],
-    group: 'মূল',
-  },
-  {
-    id: 'admissions',
-    label: 'ভর্তি ব্যবস্থাপনা',
-    icon: UserPlus,
-    roles: ['admin'],
-    group: 'মূল',
-  },
-  {
-    id: 'students',
-    label: 'শিক্ষার্থী তালিকা',
-    icon: Users,
-    roles: ['admin', 'teacher'],
-    group: 'একাডেমিক',
-  },
-  {
-    id: 'attendance',
-    label: 'ডিজিটাল হাজিরা',
-    icon: ClipboardCheck,
-    roles: ['admin', 'teacher'],
-    group: 'একাডেমিক',
-  },
-  {
-    id: 'grading',
-    label: 'পরীক্ষা ও ফলাফল',
-    icon: Award,
-    roles: ['admin', 'teacher', 'student'],
-    group: 'একাডেমিক',
-  },
-  {
-    id: 'routine',
-    label: 'ক্লাস রুটিন',
-    icon: CalendarDays,
-    roles: ['admin', 'teacher', 'student'],
-    group: 'একাডেমিক',
-  },
-  {
-    id: 'idcards',
-    label: 'আইডি কার্ড',
-    icon: IdCard,
-    roles: ['admin', 'teacher', 'student'],
-    group: 'একাডেমিক',
-  },
-  {
-    id: 'fees',
-    label: 'ফি ও বিলিং',
-    icon: Wallet,
-    roles: ['admin', 'student'],
-    group: 'পরিচালনা',
-  },
-  {
-    id: 'library',
-    label: 'লাইব্রেরি',
-    icon: BookOpen,
-    roles: ['admin', 'teacher', 'student'],
-    group: 'পরিচালনা',
-  },
-  {
-    id: 'cms',
-    label: 'ওয়েবসাইট CMS',
-    icon: Globe,
-    roles: ['admin'],
-    group: 'পরিচালনা',
-  },
-  {
-    id: 'automation',
-    label: 'অটোমেশন সেন্টার',
-    icon: Cpu,
-    roles: ['admin'],
-    group: 'পরিচালনা',
-  },
+const MENU_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: Home, roles: ['admin', 'teacher'] },
+  { id: 'teachers', label: 'শিক্ষকবৃন্দ', icon: GraduationCap, roles: ['admin'] },
+  { id: 'students', label: 'শিক্ষার্থী', icon: Users, roles: ['admin', 'teacher'] },
+  { id: 'admissions', label: 'ভর্তি আবেদন', icon: UserPlus, roles: ['admin'] },
+  { id: 'routine', label: 'ক্লাস রুটিন', icon: CalendarDays, roles: ['admin', 'teacher', 'student'] },
+  { id: 'grading', label: 'পরীক্ষা ও রেজাল্ট', icon: Award, roles: ['admin', 'teacher', 'student'] },
+  { id: 'attendance', label: 'উপস্থিতি', icon: ClipboardCheck, roles: ['admin', 'teacher'] },
+  { id: 'fees', label: 'ফি ও ফিন্যান্স', icon: Wallet, roles: ['admin', 'student'] },
+  { id: 'idcards', label: 'আইডি কার্ড', icon: IdCard, roles: ['admin', 'teacher', 'student'] },
+  { id: 'library', label: 'লাইব্রেরি', icon: BookOpen, roles: ['admin', 'teacher', 'student'] },
+  { id: 'cms', label: 'নোটিশ ও CMS', icon: Megaphone, roles: ['admin'] },
+  { id: 'automation', label: 'অটোমেশন', icon: Cpu, roles: ['admin'] },
 ];
 
-const ROLE_META: Record<
-  UserRole,
-  { label: string; badgeClass: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  admin: {
-    label: 'অ্যাডমিন',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    icon: ShieldCheck,
-  },
-  teacher: {
-    label: 'শিক্ষক',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    icon: GraduationCap,
-  },
-  student: {
-    label: 'শিক্ষার্থী ও অভিভাবক',
-    badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
-    icon: UserCheck,
-  },
+const ROLE_LABELS: Record<UserRole, { label: string; avatarBg: string; initial: string }> = {
+  admin: { label: 'অ্যাডমিন', avatarBg: 'bg-amber-700', initial: 'অ্যা' },
+  teacher: { label: 'শিক্ষক', avatarBg: 'bg-emerald-700', initial: 'শি' },
+  student: { label: 'শিক্ষার্থী ও অভিভাবক', avatarBg: 'bg-sky-700', initial: 'অ' },
 };
 
 export function PortalLayout({
   activeTab,
   onSelectTab,
   role,
-  authUser,
-  authToken,
-  hasEnvAdminPassword,
   onLogout,
   onBackToWebsite,
   children,
 }: PortalLayoutProps) {
-  const { settings, admissions, automationRules } = useSchool();
-  const [collapsed, setCollapsed] = useState(false);
+  const { settings, admissions, notices, authUser } = useSchool();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [pwModalOpen, setPwModalOpen] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
-  const [pwSaving, setPwSaving] = useState(false);
+  const [quickSearch, setQuickSearch] = useState('');
 
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(role));
+  const visibleItems = MENU_ITEMS.filter((item) => item.roles.includes(role));
   const pendingAdmissionsCount = admissions.filter((a) => a.status === 'pending').length;
-  const activeAutomationCount = automationRules.filter((r) => r.enabled).length;
+  const notificationCount = pendingAdmissionsCount + Math.min(notices.length, 9);
 
-  const activeNav = NAV_ITEMS.find((item) => item.id === activeTab);
-  const roleMeta = ROLE_META[role];
-  const RoleIcon = roleMeta.icon;
+  const roleInfo = ROLE_LABELS[role];
+  const displayName = authUser?.displayName || roleInfo.label;
 
-  const canChangePassword =
-    Boolean(authToken) &&
-    ((role === 'admin' && !hasEnvAdminPassword) || role === 'teacher');
+  const filteredMenu = quickSearch.trim()
+    ? visibleItems.filter((item) =>
+        item.label.toLowerCase().includes(quickSearch.trim().toLowerCase())
+      )
+    : visibleItems;
 
-  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError(null);
-    setPwSuccess(null);
-
-    if (newPassword.length < 6) {
-      setPwError('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPwError('নতুন পাসওয়ার্ড দুটি মেলেনি।');
-      return;
-    }
-    if (!authToken) return;
-
-    setPwSaving(true);
-    try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setPwError(data.error || 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
-        return;
-      }
-      setPwSuccess('পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmNewPassword('');
-    } catch {
-      setPwError('সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।');
-    } finally {
-      setPwSaving(false);
-    }
+  const handleSelect = (tab: PortalTab) => {
+    onSelectTab(tab);
+    setMobileOpen(false);
   };
 
-  const renderSidebarContent = (isMobile = false) => {
-    const isCompact = !isMobile && collapsed;
-    const groups: Array<'মূল' | 'একাডেমিক' | 'পরিচালনা'> = ['মূল', 'একাডেমিক', 'পরিচালনা'];
-
-    return (
-      <div className="flex h-full flex-col bg-emerald-950 text-emerald-50">
-        {/* Brand */}
-        <div className="flex items-center justify-between gap-2 border-b border-emerald-900/80 px-4 py-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-emerald-950 font-bold shadow-md">
-              <GraduationCap className="h-6 w-6" />
-            </div>
-            {!isCompact && (
-              <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-white leading-snug">
-                  {settings.nameBn}
-                </div>
-                <div className="truncate text-[11px] text-emerald-300/90">
-                  স্মার্ট স্কুল ERP পোর্টাল
-                </div>
-              </div>
-            )}
+  const renderSidebarContent = (isMobile = false) => (
+    <div className="flex h-full flex-col bg-white border-r border-slate-100 select-none">
+      {/* Brand Header */}
+      <div className="flex items-center justify-between px-5 py-4">
+        <button
+          onClick={() => handleSelect(visibleItems[0]?.id ?? 'dashboard')}
+          className="flex items-center gap-2.5 text-left min-w-0"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#CFCEFF] via-[#C3EBFA] to-[#FAE27C] text-slate-900 shadow-xs">
+            <GraduationCap className="h-5 w-5" />
           </div>
-          {isMobile ? (
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="rounded-lg p-1.5 text-emerald-200 hover:bg-emerald-900 hover:text-white"
-              aria-label="মেনু বন্ধ করুন"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          ) : (
-            <button
-              onClick={() => setCollapsed((c) => !c)}
-              className="hidden lg:flex rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-900 hover:text-white transition"
-              title={collapsed ? 'সাইডবার বড় করুন' : 'সাইডবার ছোট করুন'}
-            >
-              {collapsed ? (
-                <ChevronRight className="h-4 w-4" />
-              ) : (
-                <ChevronLeft className="h-4 w-4" />
-              )}
-            </button>
-          )}
-        </div>
-
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-          {groups.map((group) => {
-            const groupItems = visibleItems.filter((item) => item.group === group);
-            if (groupItems.length === 0) return null;
-            return (
-              <div key={group}>
-                {!isCompact && (
-                  <div className="px-3 mb-1.5 text-[11px] font-semibold tracking-wider text-emerald-400/80 uppercase">
-                    {group}
-                  </div>
-                )}
-                <div className="space-y-1">
-                  {groupItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    const badge =
-                      item.id === 'admissions' && pendingAdmissionsCount > 0
-                        ? pendingAdmissionsCount
-                        : item.id === 'automation'
-                          ? activeAutomationCount
-                          : null;
-
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => {
-                          onSelectTab(item.id);
-                          if (isMobile) setMobileOpen(false);
-                        }}
-                        title={isCompact ? item.label : undefined}
-                        className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                          isActive
-                            ? 'bg-emerald-800/95 text-white shadow-sm ring-1 ring-amber-400/40'
-                            : 'text-emerald-100/80 hover:bg-emerald-900/70 hover:text-white'
-                        }`}
-                      >
-                        <span className="flex items-center gap-3 min-w-0">
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              isActive ? 'text-amber-300' : 'text-emerald-300/80'
-                            }`}
-                          />
-                          {!isCompact && <span className="truncate">{item.label}</span>}
-                        </span>
-                        {!isCompact && badge !== null && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                              item.id === 'admissions'
-                                ? 'bg-amber-400 text-emerald-950'
-                                : 'bg-emerald-700 text-emerald-100'
-                            }`}
-                          >
-                            {badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-
-        {/* Footer Info & Actions */}
-        <div className="border-t border-emerald-900/80 p-3 space-y-2">
-          {!isCompact && (
-            <div className="rounded-xl bg-emerald-900/60 px-3 py-2 text-[11px] text-emerald-200 flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">{settings.shiftInfo}</span>
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-bold text-slate-900 leading-tight">
+              স্বর্ণশিখর
             </div>
-          )}
+            <div className="truncate text-[10px] font-medium text-slate-400">
+              {settings.shiftInfo.split('(')[0].trim()}
+            </div>
+          </div>
+        </button>
+        {isMobile && (
           <button
-            onClick={onBackToWebsite}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-800/70 hover:bg-emerald-800 px-3 py-2 text-xs font-semibold text-emerald-50 transition"
-            title="পাবলিক ওয়েবসাইট দেখুন"
+            onClick={() => setMobileOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="মেনু বন্ধ করুন"
           >
-            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-            {!isCompact && <span>পাবলিক ওয়েবসাইট দেখুন</span>}
+            <X className="h-5 w-5" />
           </button>
-          <button
-            onClick={onLogout}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 px-3 py-2 text-xs font-semibold text-rose-200 transition"
-            title="লগআউট"
-          >
-            <LogOut className="h-3.5 w-3.5 shrink-0" />
-            {!isCompact && <span>লগআউট</span>}
-          </button>
-        </div>
+        )}
       </div>
-    );
-  };
+
+      {/* Scrollable Menu */}
+      <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-5">
+        {/* MENU Group */}
+        <div>
+          <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-slate-400">
+            মেনু
+          </div>
+          <div className="space-y-0.5">
+            {filteredMenu.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleSelect(item.id)}
+                  className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[13px] transition ${
+                    isActive
+                      ? 'bg-[#EDF9FD] text-slate-900 font-semibold'
+                      : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={`h-[18px] w-[18px] shrink-0 ${
+                        isActive ? 'text-sky-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === 'admissions' && pendingAdmissionsCount > 0 && (
+                    <span className="rounded-full bg-[#FAE27C] px-2 py-0.5 text-[10px] font-bold text-slate-800">
+                      {pendingAdmissionsCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* OTHER Group */}
+        <div>
+          <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-slate-400">
+            অন্যান্য
+          </div>
+          <div className="space-y-0.5">
+            <button
+              onClick={onBackToWebsite}
+              className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition"
+            >
+              <ExternalLink className="h-[18px] w-[18px] shrink-0 text-slate-400" />
+              <span className="truncate">পাবলিক ওয়েবসাইট</span>
+            </button>
+
+            {role === 'admin' && (
+              <button
+                onClick={() => handleSelect('cms')}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition ${
+                  activeTab === 'cms'
+                    ? 'bg-[#EDF9FD] text-slate-900 font-semibold'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                }`}
+              >
+                <Settings
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    activeTab === 'cms' ? 'text-sky-600' : 'text-slate-400'
+                  }`}
+                />
+                <span className="truncate">পাসওয়ার্ড ও সেটিংস</span>
+              </button>
+            )}
+
+            <button
+              onClick={onLogout}
+              className="w-full flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition"
+            >
+              <LogOut className="h-[18px] w-[18px] shrink-0 text-slate-400" />
+              <span className="truncate">লগআউট</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#F7F8FA] text-slate-900">
       {/* Desktop Sidebar */}
-      <aside
-        className={`no-print hidden lg:flex flex-col shrink-0 sticky top-0 h-screen transition-all duration-200 z-30 ${
-          collapsed ? 'w-20' : 'w-64'
-        }`}
-      >
+      <aside className="no-print hidden lg:flex flex-col w-56 xl:w-60 shrink-0 sticky top-0 h-screen z-30">
         {renderSidebarContent(false)}
       </aside>
 
@@ -380,184 +219,88 @@ export function PortalLayout({
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl">
+          <div className="relative w-64 max-w-[85vw] h-full z-10 shadow-xl">
             {renderSidebarContent(true)}
           </div>
         </div>
       )}
 
-      {/* Main Column */}
+      {/* Main Content Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="portal-header no-print sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <header className="portal-header no-print sticky top-0 z-20 bg-[#F7F8FA]/95 backdrop-blur px-4 sm:px-6 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            {/* Left: Mobile menu + Rounded Search */}
+            <div className="flex items-center gap-3">
               <button
                 onClick={() => setMobileOpen(true)}
-                className="lg:hidden rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"
+                className="lg:hidden rounded-full bg-white border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
                 aria-label="মেনু খুলুন"
               >
-                <Menu className="h-5 w-5" />
+                <Menu className="h-4 w-4" />
               </button>
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-                  {activeNav?.label ?? 'ড্যাশবোর্ড'}
-                </h1>
-                <p className="text-xs text-slate-500 truncate hidden sm:block">
-                  {settings.nameBn} • শিক্ষাবর্ষ {settings.academicYear} • {settings.shiftInfo}
-                </p>
+
+              <div className="relative hidden sm:flex items-center">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder="অনুসন্ধান করুন..."
+                  className="w-56 md:w-64 rounded-full bg-white border border-slate-200/90 pl-9 pr-4 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 focus:border-sky-300 focus:outline-none shadow-2xs"
+                />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              {/* Authenticated User & Role Badge */}
-              {authUser && (
-                <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full px-3 py-1">
-                  <span>{authUser.name}</span>
-                  <span className="text-slate-400">•</span>
-                  <span className="font-latin text-slate-600">{authUser.phone}</span>
-                </span>
-              )}
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${roleMeta.badgeClass}`}
+            {/* Right: Message, Notification Bell with Purple Badge, User Name + Role + Avatar */}
+            <div className="flex items-center gap-3 sm:gap-4">
+              <button
+                onClick={() => handleSelect(role === 'admin' ? 'automation' : 'routine')}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-500 hover:text-slate-800 border border-slate-100 shadow-2xs transition"
+                title="অটোমেশন ও বার্তা"
+                aria-label="বার্তা"
               >
-                <RoleIcon className="h-3.5 w-3.5" />
-                {roleMeta.label}
-              </span>
+                <MessageCircle className="h-4 w-4" />
+              </button>
 
-              {canChangePassword && (
-                <button
-                  onClick={() => {
-                    setPwError(null);
-                    setPwSuccess(null);
-                    setPwModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200 transition"
-                  title="পাসওয়ার্ড পরিবর্তন"
+              <button
+                onClick={() => handleSelect(role === 'admin' ? 'admissions' : 'grading')}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-500 hover:text-slate-800 border border-slate-100 shadow-2xs transition"
+                title="বিজ্ঞপ্তি"
+                aria-label="বিজ্ঞপ্তি"
+              >
+                <Bell className="h-4 w-4" />
+                {notificationCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#7C3AED] px-1 text-[10px] font-bold text-white shadow-xs">
+                    {notificationCount}
+                  </span>
+                )}
+              </button>
+
+              <div className="flex items-center gap-2.5 pl-1">
+                <div className="text-right hidden sm:block leading-tight">
+                  <div className="text-xs font-bold text-slate-800">{displayName}</div>
+                  <div className="text-[11px] text-slate-400">{roleInfo.label}</div>
+                </div>
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white shadow-xs ${roleInfo.avatarBg}`}
+                  title={`${displayName} (${roleInfo.label})`}
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">পাসওয়ার্ড পরিবর্তন</span>
-                </button>
-              )}
-
-              <button
-                onClick={onBackToWebsite}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                পাবলিক ওয়েবসাইট দেখুন
-              </button>
-
-              <button
-                onClick={onLogout}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition"
-                title="লগআউট"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">লগআউট</span>
-              </button>
+                  {roleInfo.initial}
+                </div>
+              </div>
             </div>
           </div>
         </header>
 
-        {/* Page Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+        {/* Page Body */}
+        <main className="flex-1 px-4 sm:px-6 pb-8 pt-1 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>
-
-      {/* Change Password Modal */}
-      {pwModalOpen && (
-        <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="bg-emerald-900 px-5 py-4 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-amber-300" />
-                <h3 className="font-bold text-sm">পাসওয়ার্ড পরিবর্তন করুন</h3>
-              </div>
-              <button
-                onClick={() => setPwModalOpen(false)}
-                className="rounded-lg p-1 text-emerald-200 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleChangePasswordSubmit} className="p-5 space-y-3.5">
-              {pwError && (
-                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800">
-                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{pwError}</span>
-                </div>
-              )}
-              {pwSuccess && (
-                <div className="flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{pwSuccess}</span>
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  বর্তমান পাসওয়ার্ড *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  নতুন পাসওয়ার্ড নিশ্চিত করুন *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPwModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  বন্ধ করুন
-                </button>
-                <button
-                  type="submit"
-                  disabled={pwSaving}
-                  className="rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-                >
-                  {pwSaving ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

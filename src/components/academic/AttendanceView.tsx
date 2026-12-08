@@ -10,7 +10,6 @@ import {
   Users,
   CheckCheck,
   Sparkles,
-  Mail,
 } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import {
@@ -19,19 +18,9 @@ import {
   SECTION_LIST,
 } from '../../types/school';
 
-interface AttendanceViewProps {
-  authToken: string | null;
-}
-
-export function AttendanceView({ authToken }: AttendanceViewProps) {
-  const {
-    students,
-    attendance,
-    automationRules,
-    settings,
-    saveAttendance,
-    appendSystemLog,
-  } = useSchool();
+export function AttendanceView() {
+  const { students, attendance, automationRules, settings, saveAttendance } =
+    useSchool();
 
   const [selectedClass, setSelectedClass] = useState<string>('৫ম শ্রেণি');
   const [selectedSection, setSelectedSection] = useState<string>('ক');
@@ -43,9 +32,7 @@ export function AttendanceView({ authToken }: AttendanceViewProps) {
     absentCount: number;
     smsEnabled: boolean;
     savedAt: string;
-    emailSummary?: string;
   } | null>(null);
-  const [sendingEmails, setSendingEmails] = useState(false);
 
   const classStudents = useMemo(() => {
     return students
@@ -106,7 +93,7 @@ export function AttendanceView({ authToken }: AttendanceViewProps) {
     setEntries((prev) => ({ ...prev, [studentId]: status }));
   };
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (classStudents.length === 0) return;
     const result = saveAttendance(
       selectedDate,
@@ -114,61 +101,13 @@ export function AttendanceView({ authToken }: AttendanceViewProps) {
       selectedSection,
       entries
     );
-    const savedAt = new Date().toLocaleTimeString('bn-BD', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    let emailSummary = '';
-    if (result.absentCount > 0 && result.ruleEnabled) {
-      if (result.absentRecipients.length === 0) {
-        emailSummary =
-          'অনুপস্থিত শিক্ষার্থীদের অভিভাবকের ইমেইল যুক্ত নেই—শিক্ষার্থী প্রোফাইলে ইমেইল যোগ করলে অটো ইমেইল যাবে।';
-      } else if (authToken) {
-        setSendingEmails(true);
-        try {
-          const res = await fetch('/api/automation/send-absence-emails', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${authToken}`,
-            },
-            body: JSON.stringify({
-              schoolName: settings.nameBn,
-              date: selectedDate,
-              className: selectedClass,
-              section: selectedSection,
-              recipients: result.absentRecipients,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok) {
-            if (data.smtpConfigured) {
-              emailSummary = `${data.sentCount} জন অভিভাবকের ইমেইলে অনুপস্থিতি বিজ্ঞপ্তি সফলভাবে পাঠানো হয়েছে${data.failedCount > 0 ? ` (${data.failedCount}টি ব্যর্থ)` : ''}।`;
-            } else {
-              emailSummary = `SMTP কনফিগার না থাকায় ${data.queuedCount}টি অনুপস্থিতি ইমেইল আউটবক্সে সংরক্ষিত হয়েছে (আসল ইমেইলের জন্য Secrets-এ SMTP যোগ করুন)।`;
-            }
-            appendSystemLog(
-              'attendance',
-              emailSummary,
-              result.absentRecipients.map((r) => r.guardianEmail).join(', ')
-            );
-          } else {
-            emailSummary = data.error || 'ইমেইল পাঠাতে সমস্যা হয়েছে।';
-          }
-        } catch {
-          emailSummary = 'ইমেইল সার্ভারে সংযোগ ব্যর্থ হয়েছে।';
-        } finally {
-          setSendingEmails(false);
-        }
-      }
-    }
-
     setConfirmation({
       absentCount: result.absentCount,
-      smsEnabled: result.ruleEnabled,
-      savedAt,
-      emailSummary,
+      smsEnabled: smsRuleEnabled,
+      savedAt: new Date().toLocaleTimeString('bn-BD', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     });
   };
 
@@ -274,16 +213,15 @@ export function AttendanceView({ authToken }: AttendanceViewProps) {
               </div>
               <div className="text-xs text-emerald-800 mt-1 flex items-center gap-1.5">
                 <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                {sendingEmails ? (
-                  <span>অনুপস্থিত শিক্ষার্থীদের অভিভাবকদের ইমেইল পাঠানো হচ্ছে...</span>
-                ) : confirmation.absentCount > 0 && confirmation.smsEnabled ? (
+                {confirmation.absentCount > 0 && confirmation.smsEnabled ? (
                   <span>
-                    অনুপস্থিত <strong>{confirmation.absentCount} জন</strong> শিক্ষার্থীর উপস্থিতির হার আপডেট হয়েছে।{' '}
-                    {confirmation.emailSummary}
+                    অনুপস্থিত <strong>{confirmation.absentCount} জন</strong> শিক্ষার্থীর
+                    অভিভাবকের মোবাইলে স্বয়ংক্রিয় SMS এলার্ট লগ তৈরি করা হয়েছে!
                   </span>
                 ) : confirmation.absentCount > 0 ? (
                   <span>
-                    অনুপস্থিত {confirmation.absentCount} জন শিক্ষার্থী। (অটো-ইমেইল ও এলার্ট নিয়ম বর্তমানে নিষ্ক্রিয় রয়েছে)
+                    অনুপস্থিত {confirmation.absentCount} জন শিক্ষার্থী। (অটো-এসএমএস নিয়ম
+                    বর্তমানে নিষ্ক্রিয় রয়েছে)
                   </span>
                 ) : (
                   <span>
@@ -377,15 +315,9 @@ export function AttendanceView({ authToken }: AttendanceViewProps) {
                     </div>
                     <div>
                       <div className="font-semibold text-slate-900">{stu.name}</div>
-                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <div className="text-xs text-slate-500">
                         <span className="font-mono">{stu.studentId}</span> • অভিভাবক:{' '}
                         {stu.guardianName} ({stu.guardianPhone})
-                        {stu.guardianEmail && (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-latin">
-                            <Mail className="h-3 w-3" />
-                            {stu.guardianEmail}
-                          </span>
-                        )}
                       </div>
                     </div>
                   </div>

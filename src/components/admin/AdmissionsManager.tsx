@@ -10,7 +10,6 @@ import {
   MapPin,
   School,
   Calendar,
-  Mail,
 } from 'lucide-react';
 import { AdmissionApplication, SCHOOL_CLASSES } from '../../types/school';
 import { useSchool } from '../../context/SchoolContext';
@@ -75,9 +74,7 @@ export function AdmissionsManager() {
     if (result) {
       setBanner({
         type: 'success',
-        message: result.invoice
-          ? `অটো-ভর্তি সম্পন্ন! ${result.student.name}-এর জন্য শিক্ষার্থী আইডি ${result.student.studentId} (শ্রেণি: ${result.student.className}, রোল: ${result.student.roll}) এবং ৳${result.invoice.amount.toLocaleString('bn-BD')} ভর্তি ফি ইনভয়েস স্বয়ংক্রিয়ভাবে তৈরি হয়েছে।`
-          : `ভর্তি অনুমোদিত! ${result.student.name}-এর শিক্ষার্থী আইডি ${result.student.studentId} (রোল: ${result.student.roll}) তৈরি হয়েছে (অটো-ইনভয়েস নিয়ম বন্ধ থাকায় ইনভয়েস তৈরি হয়নি)।`,
+        message: `অটো-ভর্তি সম্পন্ন! ${result.student.name}-এর জন্য শিক্ষার্থী আইডি ${result.student.studentId} (শ্রেণি: ${result.student.className}, রোল: ${result.student.roll}) এবং ৳${result.invoice.amount.toLocaleString('bn-BD')} ভর্তি ফি ইনভয়েস স্বয়ংক্রিয়ভাবে তৈরি হয়েছে।`,
       });
     }
   };
@@ -249,12 +246,6 @@ export function AdmissionsManager() {
                       <MapPin className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                       {app.address}
                     </span>
-                    {app.guardianEmail && (
-                      <span className="inline-flex items-center gap-1.5 font-latin">
-                        <Mail className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                        {app.guardianEmail}
-                      </span>
-                    )}
                   </div>
                 </div>
 
