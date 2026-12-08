@@ -45,11 +45,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-1',
     studentId: 'SB-2026-0501',
-    loginId: 'SB-2026-0501',
-    password: '123456',
     roll: 1,
     name: 'তানভীর আহমেদ চৌধুরী',
-    gender: 'boy',
     className: '৫ম শ্রেণি',
     section: 'ক',
     guardianName: 'মো. রফিকুল ইসলাম চৌধুরী',
@@ -64,11 +61,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-2',
     studentId: 'SB-2026-0502',
-    loginId: 'SB-2026-0502',
-    password: '123456',
     roll: 2,
     name: 'নুসরাত জাহান মীম',
-    gender: 'girl',
     className: '৫ম শ্রেণি',
     section: 'ক',
     guardianName: 'মো. শামসুল আলম',
@@ -83,11 +77,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-3',
     studentId: 'SB-2026-0503',
-    loginId: 'SB-2026-0503',
-    password: '123456',
     roll: 3,
     name: 'রাফিউল করিম সিয়াম',
-    gender: 'boy',
     className: '৫ম শ্রেণি',
     section: 'ক',
     guardianName: 'আব্দুল করিম মিয়া',
@@ -102,11 +93,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-4',
     studentId: 'SB-2026-0401',
-    loginId: 'SB-2026-0401',
-    password: '123456',
     roll: 1,
     name: 'সাদিয়া আফরিন তিশা',
-    gender: 'girl',
     className: '৪র্থ শ্রেণি',
     section: 'ক',
     guardianName: 'মো. নাজমুল হক',
@@ -121,11 +109,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-5',
     studentId: 'SB-2026-0402',
-    loginId: 'SB-2026-0402',
-    password: '123456',
     roll: 2,
     name: 'মেহেদী হাসান রাব্বি',
-    gender: 'boy',
     className: '৪র্থ শ্রেণি',
     section: 'ক',
     guardianName: 'মো. জহিরুল ইসলাম',
@@ -140,11 +125,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-6',
     studentId: 'SB-2026-0301',
-    loginId: 'SB-2026-0301',
-    password: '123456',
     roll: 1,
     name: 'ফারহানা ইয়াসমিন লিজা',
-    gender: 'girl',
     className: '৩য় শ্রেণি',
     section: 'ক',
     guardianName: 'মো. কামাল হোসেন',
@@ -159,11 +141,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-7',
     studentId: 'SB-2026-0302',
-    loginId: 'SB-2026-0302',
-    password: '123456',
     roll: 2,
     name: 'আশরাফুল ইসলাম নাঈম',
-    gender: 'boy',
     className: '৩য় শ্রেণি',
     section: 'খ',
     guardianName: 'মো. মিজানুর রহমান',
@@ -178,11 +157,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-8',
     studentId: 'SB-2026-0201',
-    loginId: 'SB-2026-0201',
-    password: '123456',
     roll: 1,
     name: 'তাসনিয়া তাবাসসুম',
-    gender: 'girl',
     className: '২য় শ্রেণি',
     section: 'ক',
     guardianName: 'ড. মাহবুবুর রহমান',
@@ -197,11 +173,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-9',
     studentId: 'SB-2026-0202',
-    loginId: 'SB-2026-0202',
-    password: '123456',
     roll: 2,
     name: 'নাফিস ইকবাল',
-    gender: 'boy',
     className: '২য় শ্রেণি',
     section: 'খ',
     guardianName: 'ইকবাল মাহমুদ',
@@ -216,11 +189,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-10',
     studentId: 'SB-2026-0101',
-    loginId: 'SB-2026-0101',
-    password: '123456',
     roll: 1,
     name: 'সুমাইয়া আক্তার জেরিন',
-    gender: 'girl',
     className: '১ম শ্রেণি',
     section: 'ক',
     guardianName: 'মো. আনিসুর রহমান',
@@ -235,11 +205,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-11',
     studentId: 'SB-2026-0102',
-    loginId: 'SB-2026-0102',
-    password: '123456',
     roll: 2,
     name: 'ফাহিম শাহরিয়ার',
-    gender: 'boy',
     className: '১ম শ্রেণি',
     section: 'ক',
     guardianName: 'মো. শাহ আলম',
@@ -254,11 +221,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-12',
     studentId: 'SB-2026-KG01',
-    loginId: 'SB-2026-KG01',
-    password: '123456',
     roll: 1,
     name: 'অরিত্র সেনগুপ্ত',
-    gender: 'boy',
     className: 'কেজি',
     section: 'ক',
     guardianName: 'সুব্রত সেনগুপ্ত',
@@ -273,11 +237,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-13',
     studentId: 'SB-2026-KG02',
-    loginId: 'SB-2026-KG02',
-    password: '123456',
     roll: 2,
     name: 'মালিহা নওরীন',
-    gender: 'girl',
     className: 'কেজি',
     section: 'ক',
     guardianName: 'মো. তরিকুল ইসলাম',
@@ -292,11 +253,8 @@ export const initialStudents: Student[] = [
   {
     id: 'stu-14',
     studentId: 'SB-2026-NR01',
-    loginId: 'SB-2026-NR01',
-    password: '123456',
     roll: 1,
     name: 'আরিয়ান রহমান',
-    gender: 'boy',
     className: 'নার্সারি',
     section: 'ক',
     guardianName: 'মো. মশিউর রহমান',
@@ -313,8 +271,6 @@ export const initialStudents: Student[] = [
 export const initialTeachers: Teacher[] = [
   {
     id: 'tch-1',
-    loginId: 'TCH-01',
-    password: '123456',
     name: 'ড. মো. আনোয়ারুল ইসলাম',
     designation: 'প্রধান শিক্ষক',
     subject: 'গণিত',
@@ -326,8 +282,6 @@ export const initialTeachers: Teacher[] = [
   },
   {
     id: 'tch-2',
-    loginId: 'TCH-02',
-    password: '123456',
     name: 'অধ্যাপক সালমা খাতুন',
     designation: 'সহকারী প্রধান শিক্ষক',
     subject: 'বাংলা',
@@ -339,8 +293,6 @@ export const initialTeachers: Teacher[] = [
   },
   {
     id: 'tch-3',
-    loginId: 'TCH-03',
-    password: '123456',
     name: 'তাহমিনা আক্তার শিমু',
     designation: 'সিনিয়র শিক্ষক',
     subject: 'ইংরেজি',
@@ -352,8 +304,6 @@ export const initialTeachers: Teacher[] = [
   },
   {
     id: 'tch-4',
-    loginId: 'TCH-04',
-    password: '123456',
     name: 'মো. মাহমুদুল হাসান',
     designation: 'সহকারী শিক্ষক',
     subject: 'প্রাথমিক বিজ্ঞান',
@@ -365,8 +315,6 @@ export const initialTeachers: Teacher[] = [
   },
   {
     id: 'tch-5',
-    loginId: 'TCH-05',
-    password: '123456',
     name: 'নাসরিন সুলতানা',
     designation: 'সহকারী শিক্ষক (প্রাক-প্রাথমিক)',
     subject: 'চিত্রাঙ্কন ও প্রাক-প্রাথমিক',
@@ -378,8 +326,6 @@ export const initialTeachers: Teacher[] = [
   },
   {
     id: 'tch-6',
-    loginId: 'TCH-06',
-    password: '123456',
     name: 'মাওলানা মো. আব্দুল্লাহ আল মামুন',
     designation: 'সহকারী শিক্ষক',
     subject: 'ধর্ম ও নৈতিক শিক্ষা, বাংলাদেশ ও বিশ্বপরিচয়',
@@ -688,6 +634,21 @@ export const initialResults: ExamResult[] = [
     ],
     'published'
   ),
+  buildExamResult(
+    'res-6',
+    initialStudents[4],
+    'অর্ধ-বার্ষিক পরীক্ষা',
+    '২০২৬',
+    [
+      { name: 'বাংলা', marks: 78 },
+      { name: 'ইংরেজি', marks: 74 },
+      { name: 'গণিত', marks: 81 },
+      { name: 'প্রাথমিক বিজ্ঞান', marks: 79 },
+      { name: 'বাংলাদেশ ও বিশ্বপরিচয়', marks: 76 },
+      { name: 'ধর্ম ও নৈতিক শিক্ষা', marks: 85 },
+    ],
+    'draft'
+  ),
 ];
 
 export const initialFeeInvoices: FeeInvoice[] = [
@@ -834,8 +795,8 @@ export const initialBookIssues: BookIssue[] = [
 export const initialAutomationRules: AutomationRule[] = [
   {
     id: 'auto-1',
-    name: 'অনুপস্থিতি অটো-এসএমএস এলার্ট',
-    description: 'একক শিফটের হাজিরা সংরক্ষণের সাথে সাথে অনুপস্থিত শিক্ষার্থীদের অভিভাবকের মোবাইলে স্বয়ংক্রিয় SMS পাঠানো হয়।',
+    name: 'অনুপস্থিতি অটো-ইমেইল ও এলার্ট',
+    description: 'হাজিরা সংরক্ষণের সাথে সাথে অনুপস্থিত শিক্ষার্থীদের উপস্থিতির হার আপডেট হয় এবং অভিভাবকের ইমেইল যুক্ত থাকলে স্বয়ংক্রিয় ইমেইল পাঠানো হয়।',
     enabled: true,
     lastRun: '2026-06-02 09:30',
     runCount: 48,

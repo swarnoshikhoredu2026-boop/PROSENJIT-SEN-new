@@ -6,7 +6,6 @@ import {
   Edit3,
   Trash2,
   Eye,
-  EyeOff,
   X,
   Phone,
   MapPin,
@@ -19,11 +18,7 @@ import {
   CreditCard,
   UserCheck,
   Filter,
-  KeyRound,
-  Copy,
-  Check,
-  RefreshCw,
-  ShieldCheck,
+  Mail,
 } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import { SCHOOL_CLASSES, SECTION_LIST, Student } from '../../types/school';
@@ -50,14 +45,13 @@ const STATUS_META: Record<
 
 interface StudentFormState {
   name: string;
-  gender: 'boy' | 'girl';
   className: string;
   section: string;
   roll: number;
   studentId: string;
-  password: string;
   guardianName: string;
   guardianPhone: string;
+  guardianEmail: string;
   bloodGroup: string;
   dob: string;
   address: string;
@@ -69,14 +63,13 @@ interface StudentFormState {
 function createEmptyForm(defaultRoll = 1): StudentFormState {
   return {
     name: '',
-    gender: 'boy',
     className: SCHOOL_CLASSES[0],
     section: SECTION_LIST[0],
     roll: defaultRoll,
     studentId: '',
-    password: '',
     guardianName: '',
     guardianPhone: '',
+    guardianEmail: '',
     bloodGroup: 'O+',
     dob: '2019-01-01',
     address: '',
@@ -95,7 +88,6 @@ export function StudentsView() {
     addStudent,
     updateStudent,
     deleteStudent,
-    resetUserPassword,
   } = useSchool();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,71 +100,15 @@ export function StudentsView() {
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [form, setForm] = useState<StudentFormState>(createEmptyForm());
 
-  // Detail slide-over drawer (track by ID so updates like password reset reflect live)
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-
-  // Newly created student login credentials banner
-  const [createdCredentials, setCreatedCredentials] = useState<{
-    name: string;
-    className: string;
-    loginId: string;
-    password: string;
-  } | null>(null);
-
-  // Password visibility & copy feedback
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Reset Password Modal
-  const [resetTarget, setResetTarget] = useState<Student | null>(null);
-  const [newPasswordInput, setNewPasswordInput] = useState('');
+  // Detail slide-over drawer
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
   // Toast feedback
   const [toast, setToast] = useState<string | null>(null);
 
-  const selectedStudent = useMemo(
-    () => students.find((s) => s.id === selectedStudentId) ?? null,
-    [students, selectedStudentId]
-  );
-
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
-  };
-
-  const togglePasswordVisibility = (id: string) => {
-    setVisiblePasswords((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const copyCredentials = (id: string, name: string, loginId: string, password: string) => {
-    const text = `শিক্ষার্থী: ${name}\nলগইন আইডি: ${loginId}\nপাসওয়ার্ড: ${password}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    setCopiedId(id);
-    showToast(`"${name}"-এর লগইন আইডি ও পাসওয়ার্ড কপি করা হয়েছে।`);
-    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2500);
-  };
-
-  const openResetPasswordModal = (student: Student) => {
-    setResetTarget(student);
-    setNewPasswordInput('');
-  };
-
-  const handleResetPasswordSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetTarget) return;
-    const trimmed = newPasswordInput.trim();
-    if (trimmed.length < 4) return;
-    resetUserPassword('student', resetTarget.id, trimmed);
-    showToast(`"${resetTarget.name}"-এর পাসওয়ার্ড সফলভাবে রিসেট করা হয়েছে।`);
-    setResetTarget(null);
-    setNewPasswordInput('');
-  };
-
-  const generateRandomPin = () => {
-    const pin = String(Math.floor(100000 + Math.random() * 900000));
-    setNewPasswordInput(pin);
+    setTimeout(() => setToast(null), 3500);
   };
 
   const filteredStudents = useMemo(() => {
@@ -186,10 +122,10 @@ export function StudentsView() {
         return (
           s.name.toLowerCase().includes(q) ||
           s.studentId.toLowerCase().includes(q) ||
-          (s.loginId ?? '').toLowerCase().includes(q) ||
           String(s.roll).includes(q) ||
           s.guardianName.toLowerCase().includes(q) ||
-          s.guardianPhone.toLowerCase().includes(q)
+          s.guardianPhone.toLowerCase().includes(q) ||
+          (s.guardianEmail || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -238,14 +174,13 @@ export function StudentsView() {
     setEditingStudent(student);
     setForm({
       name: student.name,
-      gender: student.gender ?? 'boy',
       className: student.className,
       section: student.section,
       roll: student.roll,
       studentId: student.studentId,
-      password: student.password ?? '',
       guardianName: student.guardianName,
       guardianPhone: student.guardianPhone,
+      guardianEmail: student.guardianEmail || '',
       bloodGroup: student.bloodGroup,
       dob: student.dob,
       address: student.address,
@@ -262,47 +197,37 @@ export function StudentsView() {
 
     if (editingStudent) {
       updateStudent(editingStudent.id, {
-        name: form.name.trim(),
-        gender: form.gender,
-        className: form.className,
-        section: form.section,
+        ...form,
+        guardianEmail: form.guardianEmail.trim() || undefined,
         roll: Number(form.roll) || 1,
-        studentId: form.studentId.trim() || editingStudent.studentId,
-        loginId: form.studentId.trim() || editingStudent.loginId || editingStudent.studentId,
-        password: form.password.trim() || editingStudent.password || '123456',
-        guardianName: form.guardianName.trim(),
-        guardianPhone: form.guardianPhone.trim(),
-        bloodGroup: form.bloodGroup,
-        dob: form.dob,
-        address: form.address.trim(),
-        status: form.status,
-        admissionDate: form.admissionDate,
         attendanceRate: Number(form.attendanceRate) || 0,
       });
+      if (selectedStudent?.id === editingStudent.id) {
+        setSelectedStudent({
+          ...editingStudent,
+          ...form,
+          guardianEmail: form.guardianEmail.trim() || undefined,
+          roll: Number(form.roll) || 1,
+          attendanceRate: Number(form.attendanceRate) || 0,
+        });
+      }
       showToast(`"${form.name}"-এর তথ্য সফলভাবে হালনাগাদ করা হয়েছে।`);
     } else {
       const created = addStudent({
         name: form.name.trim(),
-        gender: form.gender,
         className: form.className,
         section: form.section,
         roll: Number(form.roll) || 1,
         studentId: form.studentId.trim() || undefined,
-        password: form.password.trim() || undefined,
         guardianName: form.guardianName.trim(),
         guardianPhone: form.guardianPhone.trim(),
+        guardianEmail: form.guardianEmail.trim() || undefined,
         bloodGroup: form.bloodGroup,
         dob: form.dob,
         address: form.address.trim(),
         status: form.status,
         admissionDate: form.admissionDate,
         attendanceRate: Number(form.attendanceRate) || 100,
-      });
-      setCreatedCredentials({
-        name: created.name,
-        className: created.className,
-        loginId: created.loginId || created.studentId,
-        password: created.password || '123456',
       });
       showToast(
         `নতুন শিক্ষার্থী "${created.name}" (${created.studentId}) যুক্ত করা হয়েছে।`
@@ -320,8 +245,8 @@ export function StudentsView() {
       return;
     }
     deleteStudent(student.id);
-    if (selectedStudentId === student.id) {
-      setSelectedStudentId(null);
+    if (selectedStudent?.id === student.id) {
+      setSelectedStudent(null);
     }
     showToast(`"${student.name}"-এর প্রোফাইল মুছে ফেলা হয়েছে।`);
   };
@@ -339,97 +264,25 @@ export function StudentsView() {
 
   return (
     <div className="space-y-6">
-      {/* Header with Prominent Add Student Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <Users className="h-5 w-5" />
-            </div>
-            শিক্ষার্থী ডিরেক্টরি ও লগইন ব্যবস্থাপনা
+            <Users className="h-6 w-6 text-emerald-700" />
+            শিক্ষার্থী ডিরেক্টরি
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            নার্সারি থেকে ৫ম শ্রেণি • {settings.shiftInfo} • প্রতিটি শিক্ষার্থীর নিজস্ব লগইন আইডি ও পাসওয়ার্ড
+          <p className="text-sm text-slate-500 mt-0.5">
+            নার্সারি থেকে ৫ম শ্রেণি • {settings.shiftInfo}
           </p>
         </div>
         <button
           onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-700 active:scale-[0.99] transition shrink-0"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 transition"
         >
-          <Plus className="h-5 w-5 stroke-[2.5]" />
+          <Plus className="h-4 w-4" />
           নতুন শিক্ষার্থী যুক্ত করুন
         </button>
       </div>
-
-      {/* Newly Created Student Login Credentials Confirmation Card */}
-      {createdCredentials && (
-        <div className="rounded-2xl border-2 border-emerald-300 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-[#F1F0FF] p-5 shadow-sm">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
-                <ShieldCheck className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  শিক্ষার্থীর লগইন আইডি ও পাসওয়ার্ড তৈরি হয়েছে
-                </div>
-                <h3 className="text-base font-bold text-slate-900 mt-0.5">
-                  {createdCredentials.name} ({createdCredentials.className})
-                </h3>
-                <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                  <div className="inline-flex items-center gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-1.5 text-xs">
-                    <span className="text-slate-500">লগইন আইডি:</span>
-                    <span className="font-mono font-bold text-emerald-800 text-sm">
-                      {createdCredentials.loginId}
-                    </span>
-                  </div>
-                  <div className="inline-flex items-center gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-1.5 text-xs">
-                    <span className="text-slate-500">পাসওয়ার্ড:</span>
-                    <span className="font-mono font-bold text-slate-900 text-sm">
-                      {createdCredentials.password}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-end md:self-center">
-              <button
-                type="button"
-                onClick={() =>
-                  copyCredentials(
-                    'created-banner',
-                    createdCredentials.name,
-                    createdCredentials.loginId,
-                    createdCredentials.password
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition"
-              >
-                {copiedId === 'created-banner' ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    কপি হয়েছে
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    কপি করুন
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreatedCredentials(null)}
-                className="rounded-xl p-2 text-slate-500 hover:bg-white/80 hover:text-slate-700 transition"
-                aria-label="বন্ধ করুন"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Toast */}
       {toast && (
@@ -503,7 +356,7 @@ export function StudentsView() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="নাম, লগইন আইডি (SB-2026-...), রোল বা অভিভাবকের ফোন খুঁজুন..."
+              placeholder="নাম, আইডি (SB-2026-...), রোল বা অভিভাবকের ফোন খুঁজুন..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2.5 text-sm text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
           </div>
@@ -562,10 +415,10 @@ export function StudentsView() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                <th className="py-3.5 px-4">শিক্ষার্থী</th>
+                <th className="py-3.5 px-4">শিক্ষার্থী ও আইডি</th>
                 <th className="py-3.5 px-4">শ্রেণি ও রোল</th>
-                <th className="py-3.5 px-4">লগইন আইডি ও পাসওয়ার্ড</th>
                 <th className="py-3.5 px-4">অভিভাবক ও যোগাযোগ</th>
+                <th className="py-3.5 px-4">রক্তের গ্রুপ</th>
                 <th className="py-3.5 px-4">উপস্থিতি</th>
                 <th className="py-3.5 px-4">স্ট্যাটাস</th>
                 <th className="py-3.5 px-4 text-right">কার্যক্রম</th>
@@ -581,37 +434,23 @@ export function StudentsView() {
               ) : (
                 filteredStudents.map((stu) => {
                   const statusMeta = STATUS_META[stu.status];
-                  const loginId = stu.loginId || stu.studentId;
-                  const password = stu.password || '123456';
-                  const isPwVisible = !!visiblePasswords[stu.id];
-
                   return (
                     <tr
                       key={stu.id}
                       className="hover:bg-emerald-50/30 transition cursor-pointer"
-                      onClick={() => setSelectedStudentId(stu.id)}
+                      onClick={() => setSelectedStudent(stu)}
                     >
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-sm ${
-                              stu.gender === 'girl'
-                                ? 'bg-[#FAE27C]/60 text-amber-900'
-                                : 'bg-[#C3EBFA]/70 text-sky-900'
-                            }`}
-                          >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 font-bold text-sm">
                             {stu.name.slice(0, 1)}
                           </div>
                           <div>
                             <div className="font-semibold text-slate-900">
                               {stu.name}
                             </div>
-                            <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                              <span>{stu.gender === 'girl' ? 'ছাত্রী' : 'ছাত্র'}</span>
-                              <span>•</span>
-                              <span className="text-rose-600 font-medium">
-                                {stu.bloodGroup}
-                              </span>
+                            <div className="text-xs font-mono text-slate-500">
+                              {stu.studentId}
                             </div>
                           </div>
                         </div>
@@ -622,67 +461,28 @@ export function StudentsView() {
                         </div>
                         <div className="text-xs text-slate-500">রোল: {stu.roll}</div>
                       </td>
-                      <td
-                        className="py-3.5 px-4"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="space-y-1">
-                          <div className="inline-flex items-center gap-1.5 rounded-md bg-[#EDF9FD] border border-sky-200/70 px-2 py-0.5 text-xs font-mono font-bold text-slate-800">
-                            <KeyRound className="h-3 w-3 text-sky-600" />
-                            {loginId}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-xs">
-                            <span className="text-slate-500">পাস:</span>
-                            <span className="font-mono font-semibold text-slate-800">
-                              {isPwVisible ? password : '••••••'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => togglePasswordVisibility(stu.id)}
-                              title={isPwVisible ? 'লুকান' : 'দেখুন'}
-                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                            >
-                              {isPwVisible ? (
-                                <EyeOff className="h-3.5 w-3.5" />
-                              ) : (
-                                <Eye className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                copyCredentials(stu.id, stu.name, loginId, password)
-                              }
-                              title="লগইন তথ্য কপি করুন"
-                              className="rounded p-0.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
-                            >
-                              {copiedId === stu.id ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openResetPasswordModal(stu)}
-                              title="পাসওয়ার্ড রিসেট করুন"
-                              className="rounded p-0.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </td>
                       <td className="py-3.5 px-4">
                         <div className="text-slate-800">{stu.guardianName}</div>
                         <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                           <Phone className="h-3 w-3 text-emerald-600" />
                           {stu.guardianPhone}
                         </div>
+                        {stu.guardianEmail && (
+                          <div className="text-xs text-emerald-700 flex items-center gap-1 mt-0.5 font-latin">
+                            <Mail className="h-3 w-3 text-emerald-600 shrink-0" />
+                            <span className="truncate max-w-[180px]">{stu.guardianEmail}</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700 border border-rose-200">
+                          <Droplets className="h-3 w-3" />
+                          {stu.bloodGroup}
+                        </span>
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2">
-                          <div className="w-14 h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div className="w-16 h-2 rounded-full bg-slate-100 overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
                                 stu.attendanceRate >= 90
@@ -712,7 +512,7 @@ export function StudentsView() {
                       >
                         <div className="inline-flex items-center gap-1">
                           <button
-                            onClick={() => setSelectedStudentId(stu.id)}
+                            onClick={() => setSelectedStudent(stu)}
                             title="বিস্তারিত দেখুন"
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 transition"
                           >
@@ -765,7 +565,7 @@ export function StudentsView() {
 
             <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     শিক্ষার্থীর পূর্ণ নাম *
                   </label>
@@ -777,36 +577,6 @@ export function StudentsView() {
                     placeholder="যেমন: তানভীর আহমেদ চৌধুরী"
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    লিঙ্গ (ছাত্র / ছাত্রী) *
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, gender: 'boy' })}
-                      className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                        form.gender === 'boy'
-                          ? 'bg-[#EDF9FD] border-sky-400 text-sky-900'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      ছাত্র
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, gender: 'girl' })}
-                      className={`rounded-xl border py-2.5 text-sm font-semibold transition ${
-                        form.gender === 'girl'
-                          ? 'bg-[#FEFCE8] border-amber-400 text-amber-900'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      ছাত্রী
-                    </button>
-                  </div>
                 </div>
 
                 <div>
@@ -834,7 +604,7 @@ export function StudentsView() {
                     <select
                       value={form.section}
                       onChange={(e) => setForm({ ...form, section: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
                     >
                       {SECTION_LIST.map((sec) => (
                         <option key={sec} value={sec}>
@@ -855,7 +625,7 @@ export function StudentsView() {
                       onChange={(e) =>
                         setForm({ ...form, roll: Number(e.target.value) })
                       }
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -892,33 +662,19 @@ export function StudentsView() {
                   />
                 </div>
 
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    শিক্ষার্থী / লগইন আইডি (ঐচ্ছিক)
+                    অভিভাবকের ইমেইল (অনুপস্থিতি ও ফি অটো-ইমেইলের জন্য)
                   </label>
                   <input
-                    type="text"
-                    value={form.studentId}
-                    onChange={(e) => setForm({ ...form, studentId: e.target.value })}
-                    placeholder="খালি রাখলে অটো তৈরি হবে (SB-2026-...)"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono focus:border-emerald-500 focus:outline-none"
+                    type="email"
+                    value={form.guardianEmail}
+                    onChange={(e) =>
+                      setForm({ ...form, guardianEmail: e.target.value })
+                    }
+                    placeholder="guardian@example.com"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-latin focus:border-emerald-500 focus:outline-none"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    লগইন পাসওয়ার্ড (ঐচ্ছিক)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.password}
-                    onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder="যেমন: 123456"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono focus:border-emerald-500 focus:outline-none"
-                  />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    খালি রাখলে স্বয়ংক্রিয় পাসওয়ার্ড তৈরি হবে
-                  </p>
                 </div>
 
                 <div>
@@ -952,6 +708,19 @@ export function StudentsView() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    শিক্ষার্থী আইডি (ঐচ্ছিক - খালি রাখলে অটো তৈরি হবে)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.studentId}
+                    onChange={(e) => setForm({ ...form, studentId: e.target.value })}
+                    placeholder="SB-2026-0103"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
                     স্ট্যাটাস
                   </label>
                   <select
@@ -970,7 +739,7 @@ export function StudentsView() {
                   </select>
                 </div>
 
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     বর্তমান ঠিকানা
                   </label>
@@ -1004,83 +773,6 @@ export function StudentsView() {
         </div>
       )}
 
-      {/* Reset Student Password Modal */}
-      {resetTarget && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-amber-400" />
-                <h3 className="font-bold text-base">শিক্ষার্থীর পাসওয়ার্ড রিসেট</h3>
-              </div>
-              <button
-                onClick={() => setResetTarget(null)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-4">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
-                <div className="font-bold text-slate-900 text-sm">
-                  {resetTarget.name}
-                </div>
-                <div className="text-slate-600">
-                  লগইন আইডি:{' '}
-                  <span className="font-mono font-bold text-emerald-700">
-                    {resetTarget.loginId || resetTarget.studentId}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={generateRandomPin}
-                    className="text-xs font-semibold text-emerald-700 hover:underline"
-                  >
-                    অটো পিন তৈরি করুন
-                  </button>
-                </div>
-                <input
-                  required
-                  minLength={4}
-                  type="text"
-                  value={newPasswordInput}
-                  onChange={(e) => setNewPasswordInput(e.target.value)}
-                  placeholder="নতুন পাসওয়ার্ড লিখুন"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition"
-                >
-                  পাসওয়ার্ড আপডেট করুন
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Student Detail Slide-over Drawer */}
       {selectedStudent && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs">
@@ -1102,7 +794,7 @@ export function StudentsView() {
                   </div>
                 </div>
                 <button
-                  onClick={() => setSelectedStudentId(null)}
+                  onClick={() => setSelectedStudent(null)}
                   className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/10"
                 >
                   <X className="h-5 w-5" />
@@ -1111,81 +803,6 @@ export function StudentsView() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* Student Login Credentials Card */}
-              <div className="rounded-xl border border-[#CFCEFF] bg-[#F1F0FF]/70 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <KeyRound className="h-4 w-4 text-violet-600" />
-                    পোর্টাল লগইন তথ্য
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openResetPasswordModal(selectedStudent)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-violet-400 hover:text-violet-700 transition"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    পাসওয়ার্ড রিসেট
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-lg bg-white border border-slate-200/80 px-3 py-2">
-                    <div className="text-[10px] text-slate-500">লগইন আইডি</div>
-                    <div className="font-mono text-xs font-bold text-slate-900 mt-0.5">
-                      {selectedStudent.loginId || selectedStudent.studentId}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-white border border-slate-200/80 px-3 py-2">
-                    <div className="text-[10px] text-slate-500">পাসওয়ার্ড</div>
-                    <div className="flex items-center justify-between mt-0.5">
-                      <span className="font-mono text-xs font-bold text-slate-900">
-                        {visiblePasswords[`drawer-${selectedStudent.id}`]
-                          ? selectedStudent.password || '123456'
-                          : '••••••'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          togglePasswordVisibility(`drawer-${selectedStudent.id}`)
-                        }
-                        className="text-slate-400 hover:text-slate-700"
-                      >
-                        {visiblePasswords[`drawer-${selectedStudent.id}`] ? (
-                          <EyeOff className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyCredentials(
-                      `drawer-copy-${selectedStudent.id}`,
-                      selectedStudent.name,
-                      selectedStudent.loginId || selectedStudent.studentId,
-                      selectedStudent.password || '123456'
-                    )
-                  }
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-white border border-slate-200 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-                >
-                  {copiedId === `drawer-copy-${selectedStudent.id}` ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      কপি করা হয়েছে
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      লগইন আইডি ও পাসওয়ার্ড কপি করুন
-                    </>
-                  )}
-                </button>
-              </div>
-
               {/* Attendance Highlight */}
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between">
                 <div>
@@ -1212,12 +829,6 @@ export function StudentsView() {
                 </h3>
                 <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
                   <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <span className="text-slate-500">লিঙ্গ</span>
-                    <span className="font-medium text-slate-800">
-                      {selectedStudent.gender === 'girl' ? 'ছাত্রী' : 'ছাত্র'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-slate-500">অভিভাবক</span>
                     <span className="font-medium text-slate-800">
                       {selectedStudent.guardianName}
@@ -1229,6 +840,14 @@ export function StudentsView() {
                     </span>
                     <span className="font-medium text-slate-800">
                       {selectedStudent.guardianPhone}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5 gap-2">
+                    <span className="text-slate-500 flex items-center gap-1.5 shrink-0">
+                      <Mail className="h-3.5 w-3.5 text-emerald-600" /> ইমেইল
+                    </span>
+                    <span className="font-medium text-slate-800 font-latin truncate">
+                      {selectedStudent.guardianEmail || 'যুক্ত নেই'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between px-3.5 py-2.5">
@@ -1351,7 +970,7 @@ export function StudentsView() {
                 তথ্য সম্পাদনা
               </button>
               <button
-                onClick={() => setSelectedStudentId(null)}
+                onClick={() => setSelectedStudent(null)}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
               >
                 বন্ধ করুন

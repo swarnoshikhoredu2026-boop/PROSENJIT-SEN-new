@@ -3,7 +3,6 @@ import {
   AdmissionApplication,
   AttendanceRecord,
   AttendanceStatus,
-  AuthUser,
   AutomationLog,
   AutomationLogType,
   AutomationRule,
@@ -18,7 +17,6 @@ import {
   SchoolSettings,
   Student,
   Teacher,
-  UserRole,
   calculateNCTBGrade,
   calculateOverallGradeFromGPA,
 } from '../types/school';
@@ -42,64 +40,61 @@ import {
 export { calculateNCTBGrade, calculateOverallGradeFromGPA };
 
 const STORAGE_KEY = 'swarnoshikhor_school_erp_v1';
-const AUTH_SESSION_KEY = 'swarnoshikhor_auth_session_v1';
-const AUTH_CREDS_KEY = 'swarnoshikhor_auth_creds_v1';
 
-interface StoredCredential {
-  username: string;
-  password: string;
-  role: UserRole;
-  displayName: string;
+const BENGALI_MONTHS = [
+  'জানুয়ারি',
+  'ফেব্রুয়ারি',
+  'মার্চ',
+  'এপ্রিল',
+  'মে',
+  'জুন',
+  'জুলাই',
+  'আগস্ট',
+  'সেপ্টেম্বর',
+  'অক্টোবর',
+  'নভেম্বর',
+  'ডিসেম্বর',
+];
+
+function toBengaliDigits(input: string | number): string {
+  const map = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(input).replace(/\d/g, (d) => map[Number(d)] ?? d);
 }
 
-const DEFAULT_CREDENTIALS: Record<UserRole, StoredCredential> = {
-  admin: {
-    username: 'admin',
-    password: 'admin123',
-    role: 'admin',
-    displayName: 'প্রধান শিক্ষক (অ্যাডমিন)',
-  },
-  teacher: {
-    username: 'teacher',
-    password: 'teacher123',
-    role: 'teacher',
-    displayName: 'শ্রেণিশিক্ষক',
-  },
-  student: {
-    username: 'student',
-    password: 'student123',
-    role: 'student',
-    displayName: 'শিক্ষার্থী / অভিভাবক',
-  },
-};
-
-function loadCredentials(): Record<UserRole, StoredCredential> {
-  try {
-    const raw = localStorage.getItem(AUTH_CREDS_KEY);
-    if (!raw) return { ...DEFAULT_CREDENTIALS };
-    const parsed = JSON.parse(raw) as Partial<Record<UserRole, StoredCredential>>;
-    return {
-      admin: parsed.admin ?? DEFAULT_CREDENTIALS.admin,
-      teacher: parsed.teacher ?? DEFAULT_CREDENTIALS.teacher,
-      student: parsed.student ?? DEFAULT_CREDENTIALS.student,
-    };
-  } catch {
-    return { ...DEFAULT_CREDENTIALS };
-  }
+function getCurrentBengaliMonthLabel(): string {
+  const now = new Date();
+  return `${BENGALI_MONTHS[now.getMonth()]} ${toBengaliDigits(now.getFullYear())}`;
 }
 
-function loadAuthUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(AUTH_SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthUser;
-    if (parsed && parsed.username && parsed.role && parsed.displayName) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function isValidEmail(email?: string): email is string {
+  if (!email) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+}
+
+export interface AbsenceEmailRecipient {
+  studentId: string;
+  studentName: string;
+  guardianName: string;
+  guardianEmail: string;
+  className: string;
+  section: string;
+}
+
+export interface FeeEmailRecipient {
+  studentId: string;
+  studentName: string;
+  guardianName: string;
+  guardianEmail: string;
+  dueAmount: number;
+  monthLabel: string;
+}
+
+export interface AutomationActionResult {
+  executed: boolean;
+  summary: string;
+  absenceRecipients?: AbsenceEmailRecipient[];
+  absenceDate?: string;
+  feeRecipients?: FeeEmailRecipient[];
 }
 
 interface PersistedState {
@@ -120,30 +115,11 @@ interface PersistedState {
 }
 
 export interface SchoolContextValue extends PersistedState {
-  // Authentication
-  authUser: AuthUser | null;
-  login: (
-    username: string,
-    password: string,
-    expectedRole?: UserRole
-  ) => { ok: boolean; error?: string };
-  logout: () => void;
-  changePassword: (
-    role: UserRole,
-    currentPassword: string,
-    newPassword: string
-  ) => { ok: boolean; error?: string };
-  resetUserPassword: (
-    kind: 'teacher' | 'student',
-    id: string,
-    newPassword: string
-  ) => void;
-
   // Admissions
   submitAdmission: (
     app: Omit<AdmissionApplication, 'id' | 'trackingId' | 'status' | 'submittedAt'>
   ) => AdmissionApplication;
-  approveAdmission: (id: string) => { student: Student; invoice: FeeInvoice } | null;
+  approveAdmission: (id: string) => { student: Student; invoice: FeeInvoice | null } | null;
   rejectAdmission: (id: string) => void;
 
   // Students
@@ -157,7 +133,11 @@ export interface SchoolContextValue extends PersistedState {
     className: string,
     section: string,
     entries: Record<string, AttendanceStatus>
-  ) => { absentCount: number };
+  ) => {
+    absentCount: number;
+    ruleEnabled: boolean;
+    absentRecipients: AbsenceEmailRecipient[];
+  };
 
   // Grading & Results
   saveExamResult: (input: {
@@ -197,7 +177,9 @@ export interface SchoolContextValue extends PersistedState {
 
   // Automation
   toggleAutomationRule: (id: string) => void;
-  runAutomationAction: (type: AutomationLogType) => string;
+  runAutomationAction: (type: AutomationLogType) => AutomationActionResult;
+  runAllActiveAutomations: () => AutomationActionResult;
+  appendSystemLog: (type: AutomationLogType, message: string, target: string) => void;
 
   // System
   resetDemoData: () => void;
@@ -230,22 +212,10 @@ function loadState(): PersistedState {
     if (!raw) return getDefaultState();
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const defaults = getDefaultState();
-    const seedGenderMap = new Map(initialStudents.map((s) => [s.id, s.gender ?? 'boy']));
-    const students = (parsed.students ?? defaults.students).map((s) => ({
-      ...s,
-      gender: s.gender ?? seedGenderMap.get(s.id) ?? 'boy',
-      loginId: s.loginId || s.studentId,
-      password: s.password || '123456',
-    }));
-    const teachers = (parsed.teachers ?? defaults.teachers).map((t, idx) => ({
-      ...t,
-      loginId: t.loginId || `TCH-${String(idx + 1).padStart(2, '0')}`,
-      password: t.password || '123456',
-    }));
     return {
       settings: parsed.settings ?? defaults.settings,
-      students,
-      teachers,
+      students: parsed.students ?? defaults.students,
+      teachers: parsed.teachers ?? defaults.teachers,
       notices: parsed.notices ?? defaults.notices,
       events: parsed.events ?? defaults.events,
       admissions: parsed.admissions ?? defaults.admissions,
@@ -290,10 +260,39 @@ function classCode(className: string): string {
   return map[className] ?? '00';
 }
 
+function recalculateAttendanceRates(
+  students: Student[],
+  attendanceRecords: AttendanceRecord[]
+): { students: Student[]; updatedCount: number } {
+  const statsMap = new Map<string, { total: number; presentOrLate: number }>();
+  for (const rec of attendanceRecords) {
+    for (const [stuId, status] of Object.entries(rec.entries)) {
+      const cur = statsMap.get(stuId) || { total: 0, presentOrLate: 0 };
+      cur.total += 1;
+      if (status === 'present' || status === 'late') {
+        cur.presentOrLate += 1;
+      }
+      statsMap.set(stuId, cur);
+    }
+  }
+
+  let updatedCount = 0;
+  const nextStudents = students.map((stu) => {
+    const stat = statsMap.get(stu.id);
+    if (!stat || stat.total === 0) return stu;
+    const computedRate = Math.round((stat.presentOrLate / stat.total) * 100);
+    if (computedRate !== stu.attendanceRate) {
+      updatedCount += 1;
+      return { ...stu, attendanceRate: computedRate };
+    }
+    return stu;
+  });
+
+  return { students: nextStudents, updatedCount };
+}
+
 export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(loadState);
-  const [credentials, setCredentials] = useState<Record<UserRole, StoredCredential>>(loadCredentials);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(loadAuthUser);
 
   useEffect(() => {
     try {
@@ -302,198 +301,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // ignore quota errors
     }
   }, [state]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(AUTH_CREDS_KEY, JSON.stringify(credentials));
-    } catch {
-      // ignore quota errors
-    }
-  }, [credentials]);
-
-  useEffect(() => {
-    try {
-      if (authUser) {
-        localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(authUser));
-      } else {
-        localStorage.removeItem(AUTH_SESSION_KEY);
-      }
-    } catch {
-      // ignore quota errors
-    }
-  }, [authUser]);
-
-  const login: SchoolContextValue['login'] = (username, password, expectedRole) => {
-    const cleanUser = username.trim().toLowerCase();
-    if (!cleanUser || !password) {
-      return { ok: false, error: 'অনুগ্রহ করে ইউজারনেম এবং পাসওয়ার্ড উভয়ই লিখুন।' };
-    }
-
-    // 1. Admin check
-    if (!expectedRole || expectedRole === 'admin') {
-      const adminCred = credentials.admin;
-      if (
-        adminCred.username.toLowerCase() === cleanUser &&
-        adminCred.password === password
-      ) {
-        setAuthUser({
-          username: adminCred.username,
-          role: 'admin',
-          displayName: adminCred.displayName,
-        });
-        return { ok: true };
-      }
-      if (expectedRole === 'admin') {
-        return {
-          ok: false,
-          error: 'ইউজারনেম বা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।',
-        };
-      }
-    }
-
-    // 2. Teacher check (individual teachers first, then fallback demo credential)
-    if (!expectedRole || expectedRole === 'teacher') {
-      const matchedTeacher = state.teachers.find(
-        (t) =>
-          ((t.loginId && t.loginId.toLowerCase() === cleanUser) ||
-            t.email.toLowerCase() === cleanUser) &&
-          (t.password || '123456') === password
-      );
-      if (matchedTeacher) {
-        setAuthUser({
-          username: matchedTeacher.loginId || matchedTeacher.email,
-          role: 'teacher',
-          displayName: matchedTeacher.name,
-        });
-        return { ok: true };
-      }
-      const teacherCred = credentials.teacher;
-      if (
-        teacherCred.username.toLowerCase() === cleanUser &&
-        teacherCred.password === password
-      ) {
-        setAuthUser({
-          username: teacherCred.username,
-          role: 'teacher',
-          displayName: teacherCred.displayName,
-        });
-        return { ok: true };
-      }
-      if (expectedRole === 'teacher') {
-        return {
-          ok: false,
-          error: 'শিক্ষক আইডি বা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।',
-        };
-      }
-    }
-
-    // 3. Student check (individual students first, then fallback demo credential)
-    if (!expectedRole || expectedRole === 'student') {
-      const matchedStudent = state.students.find(
-        (s) =>
-          ((s.loginId && s.loginId.toLowerCase() === cleanUser) ||
-            s.studentId.toLowerCase() === cleanUser) &&
-          (s.password || '123456') === password
-      );
-      if (matchedStudent) {
-        setAuthUser({
-          username: matchedStudent.loginId || matchedStudent.studentId,
-          role: 'student',
-          displayName: `${matchedStudent.name} (${matchedStudent.className})`,
-        });
-        return { ok: true };
-      }
-      const studentCred = credentials.student;
-      if (
-        studentCred.username.toLowerCase() === cleanUser &&
-        studentCred.password === password
-      ) {
-        setAuthUser({
-          username: studentCred.username,
-          role: 'student',
-          displayName: studentCred.displayName,
-        });
-        return { ok: true };
-      }
-    }
-
-    return {
-      ok: false,
-      error: 'ইউজারনেম বা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।',
-    };
-  };
-
-  const logout: SchoolContextValue['logout'] = () => {
-    setAuthUser(null);
-  };
-
-  const changePassword: SchoolContextValue['changePassword'] = (
-    role,
-    currentPassword,
-    newPassword
-  ) => {
-    const cred = credentials[role];
-    if (!cred || cred.password !== currentPassword) {
-      return { ok: false, error: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
-    }
-    if (newPassword.trim().length < 4) {
-      return { ok: false, error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
-    }
-    setCredentials((prev) => ({
-      ...prev,
-      [role]: { ...prev[role], password: newPassword },
-    }));
-    setState((prev) => ({
-      ...prev,
-      automationLogs: appendLog(
-        prev.automationLogs,
-        'cms',
-        `${cred.displayName}-এর লগইন পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।`,
-        cred.username
-      ),
-    }));
-    return { ok: true };
-  };
-
-  const resetUserPassword: SchoolContextValue['resetUserPassword'] = (
-    kind,
-    id,
-    newPassword
-  ) => {
-    const cleanPass = newPassword.trim();
-    if (!cleanPass) return;
-    if (kind === 'teacher') {
-      const target = state.teachers.find((t) => t.id === id);
-      if (!target) return;
-      setState((prev) => ({
-        ...prev,
-        teachers: prev.teachers.map((t) =>
-          t.id === id ? { ...t, password: cleanPass } : t
-        ),
-        automationLogs: appendLog(
-          prev.automationLogs,
-          'cms',
-          `শিক্ষক ${target.name} (${target.loginId || target.email})-এর পাসওয়ার্ড রিসেট করা হয়েছে।`,
-          target.loginId || target.name
-        ),
-      }));
-    } else {
-      const target = state.students.find((s) => s.id === id);
-      if (!target) return;
-      setState((prev) => ({
-        ...prev,
-        students: prev.students.map((s) =>
-          s.id === id ? { ...s, password: cleanPass } : s
-        ),
-        automationLogs: appendLog(
-          prev.automationLogs,
-          'cms',
-          `শিক্ষার্থী ${target.name} (${target.loginId || target.studentId})-এর পাসওয়ার্ড রিসেট করা হয়েছে।`,
-          target.loginId || target.studentId
-        ),
-      }));
-    }
-  };
 
   const appendLog = (
     logs: AutomationLog[],
@@ -516,11 +323,22 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       r.id === ruleId ? { ...r, lastRun: nowTimestamp(), runCount: r.runCount + 1 } : r
     );
 
+  const isRuleEnabled = (rules: AutomationRule[], ruleId: string): boolean =>
+    rules.find((r) => r.id === ruleId)?.enabled ?? true;
+
+  const appendSystemLog: SchoolContextValue['appendSystemLog'] = (type, message, target) => {
+    setState((prev) => ({
+      ...prev,
+      automationLogs: appendLog(prev.automationLogs, type, message, target),
+    }));
+  };
+
   // 1. Admissions
   const submitAdmission: SchoolContextValue['submitAdmission'] = (app) => {
     const nextNum = 101 + state.admissions.length;
     const newApp: AdmissionApplication = {
       ...app,
+      guardianEmail: app.guardianEmail?.trim() || undefined,
       id: uid('adm'),
       trackingId: `ADM-2026-${nextNum}`,
       status: 'pending',
@@ -532,8 +350,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       automationLogs: appendLog(
         prev.automationLogs,
         'admission',
-        `নতুন অনলাইন ভর্তি আবেদন গৃহীত হয়েছে (${newApp.trackingId}) এবং অভিভাবককে নিশ্চিতকরণ বার্তা পাঠানো হয়েছে।`,
-        `${newApp.applicantName} (${newApp.applyingClass} শ্রেণি)`
+        `নতুন অনলাইন ভর্তি আবেদন গৃহীত হয়েছে (${newApp.trackingId})।`,
+        `${newApp.applicantName} (${newApp.applyingClass})`
       ),
     }));
     return newApp;
@@ -543,6 +361,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const targetApp = state.admissions.find((a) => a.id === id);
     if (!targetApp || targetApp.status === 'approved') return null;
 
+    const autoInvoiceEnabled = isRuleEnabled(state.automationRules, 'auto-2');
+
     const sameClassStudents = state.students.filter(
       (s) => s.className === targetApp.applyingClass && s.section === 'ক'
     );
@@ -551,21 +371,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const code = classCode(targetApp.applyingClass);
     const studentId = `SB-2026-${code}${String(nextRoll).padStart(2, '0')}`;
 
-    const phoneDigits = targetApp.guardianPhone.replace(/\D/g, '');
-    const defaultPin = phoneDigits.length >= 6 ? phoneDigits.slice(-6) : '123456';
-
     const newStudent: Student = {
       id: uid('stu'),
       studentId,
-      loginId: studentId,
-      password: defaultPin,
       roll: nextRoll,
       name: targetApp.applicantName,
-      gender: 'boy',
       className: targetApp.applyingClass,
       section: 'ক',
       guardianName: targetApp.guardianName,
       guardianPhone: targetApp.guardianPhone,
+      guardianEmail: targetApp.guardianEmail?.trim() || undefined,
       bloodGroup: 'O+',
       dob: targetApp.dob || '2020-01-01',
       address: targetApp.address,
@@ -574,19 +389,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       attendanceRate: 100,
     };
 
-    const admissionFeeInvoice: FeeInvoice = {
-      id: uid('fee'),
-      receiptNo: '',
-      studentId: newStudent.studentId,
-      studentName: newStudent.name,
-      className: newStudent.className,
-      month: 'ভর্তি ফি ২০২৬',
-      title: `নতুন ভর্তি ও সেশন ফি (${newStudent.className})`,
-      amount: 3500,
-      paidAmount: 0,
-      status: 'due',
-      dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    };
+    const admissionFeeInvoice: FeeInvoice | null = autoInvoiceEnabled
+      ? {
+          id: uid('fee'),
+          receiptNo: '',
+          studentId: newStudent.studentId,
+          studentName: newStudent.name,
+          className: newStudent.className,
+          month: 'ভর্তি ফি ২০২৬',
+          title: `নতুন ভর্তি ও সেশন ফি (${newStudent.className})`,
+          amount: 3500,
+          paidAmount: 0,
+          status: 'due',
+          dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+        }
+      : null;
 
     setState((prev) => ({
       ...prev,
@@ -594,12 +411,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         a.id === id ? { ...a, status: 'approved' } : a
       ),
       students: [newStudent, ...prev.students],
-      feeInvoices: [admissionFeeInvoice, ...prev.feeInvoices],
-      automationRules: bumpRule(prev.automationRules, 'auto-2'),
+      feeInvoices: admissionFeeInvoice
+        ? [admissionFeeInvoice, ...prev.feeInvoices]
+        : prev.feeInvoices,
+      automationRules: autoInvoiceEnabled
+        ? bumpRule(prev.automationRules, 'auto-2')
+        : prev.automationRules,
       automationLogs: appendLog(
         prev.automationLogs,
         'admission',
-        `ভর্তি আবেদন ${targetApp.trackingId} অনুমোদিত। অটো-জেনারেটেড শিক্ষার্থী আইডি ${newStudent.studentId} (রোল ${newStudent.roll}) এবং ৳৩,৫০০ ভর্তি ফি ইনভয়েস তৈরি সম্পন্ন।`,
+        admissionFeeInvoice
+          ? `ভর্তি আবেদন ${targetApp.trackingId} অনুমোদিত। অটো-জেনারেটেড শিক্ষার্থী আইডি ${newStudent.studentId} (রোল ${newStudent.roll}) এবং ৳৩,৫০০ ভর্তি ফি ইনভয়েস তৈরি সম্পন্ন।`
+          : `ভর্তি আবেদন ${targetApp.trackingId} অনুমোদিত (শিক্ষার্থী আইডি ${newStudent.studentId})। অটো-ইনভয়েস নিয়ম বন্ধ থাকায় ইনভয়েস তৈরি হয়নি।`,
         `${newStudent.name} (${newStudent.className})`
       ),
     }));
@@ -630,17 +453,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const studentId =
       studentInput.studentId?.trim() ||
       `SB-2026-${code}${String(studentInput.roll).padStart(2, '0')}`;
-    const phoneDigits = (studentInput.guardianPhone || '').replace(/\D/g, '');
-    const autoPassword =
-      studentInput.password?.trim() ||
-      (phoneDigits.length >= 6 ? phoneDigits.slice(-6) : '123456');
     const newStudent: Student = {
       ...studentInput,
-      gender: studentInput.gender ?? 'boy',
+      guardianEmail: studentInput.guardianEmail?.trim() || undefined,
       id: uid('stu'),
       studentId,
-      loginId: studentInput.loginId?.trim() || studentId,
-      password: autoPassword,
     };
     setState((prev) => ({
       ...prev,
@@ -648,7 +465,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       automationLogs: appendLog(
         prev.automationLogs,
         'admission',
-        `নতুন শিক্ষার্থী প্রোফাইল ও লগইন আইডি তৈরি হয়েছে (${newStudent.loginId})।`,
+        `নতুন শিক্ষার্থী প্রোফাইল যুক্ত করা হয়েছে (${newStudent.studentId})।`,
         `${newStudent.name} (${newStudent.className})`
       ),
     }));
@@ -658,7 +475,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateStudent: SchoolContextValue['updateStudent'] = (id, updates) => {
     setState((prev) => ({
       ...prev,
-      students: prev.students.map((s) => (s.id === id ? { ...s, ...updates } : s)),
+      students: prev.students.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              ...updates,
+              guardianEmail:
+                updates.guardianEmail !== undefined
+                  ? updates.guardianEmail.trim() || undefined
+                  : s.guardianEmail,
+            }
+          : s
+      ),
     }));
   };
 
@@ -676,12 +504,23 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     section,
     entries
   ) => {
+    const ruleEnabled = isRuleEnabled(state.automationRules, 'auto-1');
     const absentIds = Object.entries(entries)
       .filter(([, st]) => st === 'absent')
       .map(([stuId]) => stuId);
-    const absentNames = state.students
-      .filter((s) => absentIds.includes(s.id))
-      .map((s) => `${s.name} (${s.guardianPhone})`);
+
+    const absentStudents = state.students.filter((s) => absentIds.includes(s.id));
+    const absentNames = absentStudents.map((s) => `${s.name} (${s.guardianPhone})`);
+    const absentRecipients: AbsenceEmailRecipient[] = absentStudents
+      .filter((s) => isValidEmail(s.guardianEmail))
+      .map((s) => ({
+        studentId: s.studentId,
+        studentName: s.name,
+        guardianName: s.guardianName,
+        guardianEmail: s.guardianEmail!.trim(),
+        className: s.className,
+        section: s.section,
+      }));
 
     setState((prev) => {
       const existingIdx = prev.attendance.findIndex(
@@ -699,29 +538,38 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? prev.attendance.map((r, i) => (i === existingIdx ? record : r))
           : [record, ...prev.attendance];
 
-      const smsRule = prev.automationRules.find((r) => r.id === 'auto-1');
-      const shouldSendSms = smsRule?.enabled && absentIds.length > 0;
+      const { students: recalculatedStudents } = recalculateAttendanceRates(
+        prev.students,
+        nextAttendance
+      );
+
+      const autoActive = isRuleEnabled(prev.automationRules, 'auto-1');
+      const shouldBump = autoActive && absentIds.length > 0;
 
       return {
         ...prev,
+        students: recalculatedStudents,
         attendance: nextAttendance,
-        automationRules: shouldSendSms ? bumpRule(prev.automationRules, 'auto-1') : prev.automationRules,
+        automationRules: shouldBump
+          ? bumpRule(prev.automationRules, 'auto-1')
+          : prev.automationRules,
         automationLogs: appendLog(
           prev.automationLogs,
           'attendance',
-          shouldSendSms
-            ? `${className} শ্রেণি (শাখা ${section}), তারিখ ${date}-এর হাজিরা সংরক্ষিত। অনুপস্থিত ${absentIds.length} জন শিক্ষার্থীর অভিভাবককে অটো-এসএমএস এলার্ট পাঠানো হয়েছে।`
-            : `${className} শ্রেণি (শাখা ${section}), তারিখ ${date}-এর ডিজিটাল হাজিরা সংরক্ষিত হয়েছে (অনুপস্থিত: ${absentIds.length})।`,
-          absentNames.length > 0 ? absentNames.join(', ') : `${className} শ্রেণি (${section})`
+          shouldBump
+            ? `${className} (শাখা ${section}), ${date}-এর হাজিরা সংরক্ষিত ও উপস্থিতির হার হালনাগাদ হয়েছে। অনুপস্থিত ${absentIds.length} জনের মধ্যে ${absentRecipients.length} জনের অভিভাবক ইমেইল ট্রিগার প্রস্তুত।`
+            : `${className} (শাখা ${section}), ${date}-এর ডিজিটাল হাজিরা ও উপস্থিতির হার সংরক্ষিত হয়েছে (অনুপস্থিত: ${absentIds.length})।`,
+          absentNames.length > 0 ? absentNames.join(', ') : `${className} (${section})`
         ),
       };
     });
 
-    return { absentCount: absentIds.length };
+    return { absentCount: absentIds.length, ruleEnabled, absentRecipients };
   };
 
   // 4. Grading & Results
   const saveExamResult: SchoolContextValue['saveExamResult'] = (input) => {
+    const autoGradingEnabled = isRuleEnabled(state.automationRules, 'auto-4');
     const computedSubjects = input.subjects.map((sub) => {
       const fullMarks = sub.fullMarks ?? 100;
       const { grade, gpa } = calculateNCTBGrade(sub.marks, fullMarks);
@@ -740,6 +588,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? computedSubjects.reduce((sum, s) => sum + s.gpa, 0) / computedSubjects.length
         : 0;
     const overall = calculateOverallGradeFromGPA(avgGpa, hasFail);
+    const effectiveStatus: 'published' | 'draft' = autoGradingEnabled ? input.status : 'draft';
 
     const newResult: ExamResult = {
       id: input.id || uid('res'),
@@ -753,7 +602,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       totalMarks,
       gpa: overall.gpa,
       grade: overall.grade,
-      status: input.status,
+      status: effectiveStatus,
     };
 
     setState((prev) => {
@@ -762,14 +611,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? prev.results.map((r) => (r.id === newResult.id ? newResult : r))
         : [newResult, ...prev.results];
 
+      const autoActive = isRuleEnabled(prev.automationRules, 'auto-4');
+
       return {
         ...prev,
         results: nextResults,
-        automationRules: bumpRule(prev.automationRules, 'auto-4'),
+        automationRules: autoActive
+          ? bumpRule(prev.automationRules, 'auto-4')
+          : prev.automationRules,
         automationLogs: appendLog(
           prev.automationLogs,
           'result',
-          `${newResult.examName} (${newResult.year})-এর ফলাফল স্বয়ংক্রিয়ভাবে NCTB গ্রেডিং করা হয়েছে: GPA ${newResult.gpa.toFixed(2)} (${newResult.grade})।`,
+          autoActive
+            ? `${newResult.examName} (${newResult.year})-এর ফলাফল NCTB গ্রেডিংসহ (${effectiveStatus === 'published' ? 'প্রকাশিত' : 'ড্রাফট'}) সংরক্ষিত হয়েছে: GPA ${newResult.gpa.toFixed(2)} (${newResult.grade})।`
+            : `অটো গ্রেডিং নিয়ম বন্ধ থাকায় ফলাফলটি ড্রাফট অবস্থায় সংরক্ষিত হয়েছে।`,
           `${newResult.studentName} (${newResult.className}, রোল ${newResult.roll})`
         ),
       };
@@ -821,11 +676,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setState((prev) => ({
         ...prev,
         feeInvoices: [...newInvoices, ...prev.feeInvoices],
-        automationRules: bumpRule(prev.automationRules, 'auto-3'),
+        automationRules: isRuleEnabled(prev.automationRules, 'auto-3')
+          ? bumpRule(prev.automationRules, 'auto-3')
+          : prev.automationRules,
         automationLogs: appendLog(
           prev.automationLogs,
           'fee',
-          `${month}-এর জন্য ${newInvoices.length} জন শিক্ষার্থীর মাসিক ফি ইনভয়েস (৳${amount}) ব্যাচ-অটোমেশনে তৈরি হয়েছে।`,
+          `${month}-এর জন্য ${newInvoices.length} জন শিক্ষার্থীর মাসিক ফি ইনভয়েস (৳${amount}) তৈরি হয়েছে।`,
           `${newInvoices.length} জন সক্রিয় শিক্ষার্থী`
         ),
       }));
@@ -948,13 +805,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const issue = state.bookIssues.find((i) => i.id === issueId);
     if (!issue || issue.returnDate) return null;
 
+    const fineRuleEnabled = isRuleEnabled(state.automationRules, 'auto-5');
     const today = new Date();
     const due = new Date(issue.dueDate);
     const diffDays = Math.max(
       0,
       Math.floor((today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24))
     );
-    const fine = diffDays * 5; // ৳5 per overdue day
+    const fine = fineRuleEnabled ? diffDays * 5 : 0;
 
     setState((prev) => ({
       ...prev,
@@ -966,13 +824,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       bookIssues: prev.bookIssues.map((i) =>
         i.id === issueId ? { ...i, returnDate: todayISO(), fine } : i
       ),
-      automationRules: fine > 0 ? bumpRule(prev.automationRules, 'auto-5') : prev.automationRules,
+      automationRules:
+        fineRuleEnabled && fine > 0
+          ? bumpRule(prev.automationRules, 'auto-5')
+          : prev.automationRules,
       automationLogs: appendLog(
         prev.automationLogs,
         'library',
         fine > 0
           ? `"${issue.bookTitle}" বইটি ${diffDays} দিন বিলম্বে ফেরত এসেছে। অটো-ক্যালকুলেটেড জরিমানা: ৳${fine}।`
-          : `"${issue.bookTitle}" বইটি সময়মতো ফেরত গৃহীত হয়েছে।`,
+          : `"${issue.bookTitle}" বইটি ফেরত গৃহীত হয়েছে${!fineRuleEnabled && diffDays > 0 ? ' (জরিমানা অটোমেশন বন্ধ থাকায় ৳০)' : ''}।`,
         `${issue.studentName} (${issue.studentId})`
       ),
     }));
@@ -1021,29 +882,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addTeacher: SchoolContextValue['addTeacher'] = (teacherInput) => {
-    const maxNum = state.teachers.reduce((max, t) => {
-      const m = t.loginId?.match(/TCH-(\d+)/i);
-      const n = m ? parseInt(m[1], 10) : 0;
-      return Math.max(max, n);
-    }, state.teachers.length);
-    const autoLoginId =
-      teacherInput.loginId?.trim() ||
-      `TCH-${String(maxNum + 1).padStart(2, '0')}`;
-    const autoPassword = teacherInput.password?.trim() || '123456';
-
-    const newTeacher: Teacher = {
-      ...teacherInput,
-      id: uid('tch'),
-      loginId: autoLoginId,
-      password: autoPassword,
-    };
+    const newTeacher: Teacher = { ...teacherInput, id: uid('tch') };
     setState((prev) => ({
       ...prev,
       teachers: [newTeacher, ...prev.teachers],
       automationLogs: appendLog(
         prev.automationLogs,
         'cms',
-        `নতুন শিক্ষক প্রোফাইল ও লগইন আইডি (${newTeacher.loginId}) যুক্ত হয়েছে: ${newTeacher.name} (${newTeacher.designation})।`,
+        `নতুন শিক্ষক প্রোফাইল যুক্ত হয়েছে: ${newTeacher.name} (${newTeacher.designation})।`,
         newTeacher.subject
       ),
     }));
@@ -1079,71 +925,377 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
   };
 
-  // 9. Automation
+  // 9. Real School Automation Engine
   const toggleAutomationRule: SchoolContextValue['toggleAutomationRule'] = (id) => {
-    setState((prev) => ({
-      ...prev,
-      automationRules: prev.automationRules.map((r) =>
-        r.id === id ? { ...r, enabled: !r.enabled } : r
-      ),
-    }));
+    setState((prev) => {
+      const target = prev.automationRules.find((r) => r.id === id);
+      const nextEnabled = target ? !target.enabled : true;
+      return {
+        ...prev,
+        automationRules: prev.automationRules.map((r) =>
+          r.id === id ? { ...r, enabled: !r.enabled } : r
+        ),
+        automationLogs: target
+          ? appendLog(
+              prev.automationLogs,
+              'cms',
+              `"${target.name}" নিয়মটি ${nextEnabled ? 'সক্রিয় (Active)' : 'বন্ধ (Paused)'} করা হয়েছে।`,
+              target.name
+            )
+          : prev.automationLogs,
+      };
+    });
   };
 
   const runAutomationAction: SchoolContextValue['runAutomationAction'] = (type) => {
-    let summary = '';
-    let target = 'সিস্টেম অটোমেশন';
-    let ruleId = 'auto-1';
-
     if (type === 'fee') {
-      const dueInvoices = state.feeInvoices.filter((i) => i.status !== 'paid');
-      summary = `বকেয়া ফি রিমাইন্ডার: ${dueInvoices.length} জন অভিভাবককে স্বয়ংক্রিয় SMS ও ইমেইল রিমাইন্ডার পাঠানো হয়েছে।`;
-      target = `${dueInvoices.length}টি বকেয়া ইনভয়েস`;
-      ruleId = 'auto-3';
-    } else if (type === 'attendance') {
-      const lowAtt = state.students.filter((s) => s.attendanceRate < 90);
-      summary = `কম উপস্থিতি সতর্কতা: ৯০%-এর নিচে উপস্থিতি থাকা ${lowAtt.length} জন শিক্ষার্থীর অভিভাবককে রিপোর্ট পাঠানো হয়েছে।`;
-      target = `${lowAtt.length} জন শিক্ষার্থী`;
-      ruleId = 'auto-1';
-    } else if (type === 'library') {
-      const overdue = state.bookIssues.filter(
-        (i) => !i.returnDate && new Date(i.dueDate).getTime() < Date.now()
+      if (!isRuleEnabled(state.automationRules, 'auto-3')) {
+        return {
+          executed: false,
+          summary: 'মাসিক বেতন ব্যাচ বিলিং নিয়মটি বর্তমানে নিষ্ক্রিয় (Paused) আছে। চালু করে আবার চেষ্টা করুন।',
+        };
+      }
+
+      const currentMonth = getCurrentBengaliMonthLabel();
+      const activeStudents = state.students.filter((s) => s.status === 'active');
+      const existingSet = new Set(
+        state.feeInvoices
+          .filter((inv) => inv.month === currentMonth)
+          .map((inv) => inv.studentId)
       );
-      summary = `লাইব্রেরি বিলম্ব রিমাইন্ডার: মেয়াদোত্তীর্ণ ${overdue.length}টি বইয়ের জন্য অটো-রিমাইন্ডার পাঠানো হয়েছে।`;
-      target = `${overdue.length}টি ইস্যু`;
-      ruleId = 'auto-5';
-    } else if (type === 'result') {
-      const pubCount = state.results.filter((r) => r.status === 'published').length;
-      summary = `ফলাফল প্রকাশ নোটিফিকেশন: প্রকাশিত ${pubCount}টি মার্কশিটের লিংক শিক্ষার্থী ও অভিভাবকদের পাঠানো হয়েছে।`;
-      target = `${pubCount}টি ফলাফল`;
-      ruleId = 'auto-4';
-    } else {
-      summary = 'সিস্টেম অটোমেশন টাস্ক সফলভাবে সম্পন্ন হয়েছে এবং ডেটা সিঙ্ক করা হয়েছে।';
-      ruleId = 'auto-2';
+      const targetDueDate = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+
+      const newInvoices: FeeInvoice[] = activeStudents
+        .filter((s) => !existingSet.has(s.studentId))
+        .map((s) => ({
+          id: uid('fee'),
+          receiptNo: '',
+          studentId: s.studentId,
+          studentName: s.name,
+          className: s.className,
+          month: currentMonth,
+          title: `মাসিক টিউশন ফি - ${currentMonth}`,
+          amount: 1200,
+          paidAmount: 0,
+          status: 'due',
+          dueDate: targetDueDate,
+        }));
+
+      const allInvoicesAfter = [...newInvoices, ...state.feeInvoices];
+      const dueInvoices = allInvoicesAfter.filter((i) => i.status !== 'paid');
+      const studentMap = new Map(state.students.map((s) => [s.studentId, s]));
+
+      const dueByStudent = new Map<string, { due: number; months: Set<string> }>();
+      for (const inv of dueInvoices) {
+        const rem = Math.max(0, inv.amount - inv.paidAmount);
+        if (rem <= 0) continue;
+        const cur = dueByStudent.get(inv.studentId) || { due: 0, months: new Set<string>() };
+        cur.due += rem;
+        cur.months.add(inv.month);
+        dueByStudent.set(inv.studentId, cur);
+      }
+
+      const feeRecipients: FeeEmailRecipient[] = [];
+      for (const [stuId, info] of dueByStudent.entries()) {
+        const stu = studentMap.get(stuId);
+        if (stu && isValidEmail(stu.guardianEmail)) {
+          feeRecipients.push({
+            studentId: stu.studentId,
+            studentName: stu.name,
+            guardianName: stu.guardianName,
+            guardianEmail: stu.guardianEmail.trim(),
+            dueAmount: info.due,
+            monthLabel: Array.from(info.months).slice(0, 2).join(', '),
+          });
+        }
+      }
+
+      const summary =
+        newInvoices.length > 0
+          ? `${currentMonth}-এর ${newInvoices.length}টি নতুন মাসিক ফি ইনভয়েস (৳১,২০০) তৈরি হয়েছে। মোট বকেয়া ইনভয়েস: ${dueInvoices.length}টি (${feeRecipients.length} জন অভিভাবকের ইমেইল প্রস্তুত)।`
+          : `${currentMonth}-এর সব ফি আগেই তৈরি আছে। বর্তমানে মোট ${dueInvoices.length}টি বকেয়া ইনভয়েস যাচাই হয়েছে (${feeRecipients.length} জন অভিভাবকের ইমেইল প্রস্তুত)।`;
+
+      setState((prev) => ({
+        ...prev,
+        feeInvoices: allInvoicesAfter,
+        automationRules: bumpRule(prev.automationRules, 'auto-3'),
+        automationLogs: appendLog(
+          prev.automationLogs,
+          'fee',
+          summary,
+          `${dueInvoices.length}টি বকেয়া ইনভয়েস`
+        ),
+      }));
+
+      return { executed: true, summary, feeRecipients };
     }
 
-    setState((prev) => ({
-      ...prev,
-      automationRules: bumpRule(prev.automationRules, ruleId),
-      automationLogs: appendLog(prev.automationLogs, type, summary, target),
-    }));
+    if (type === 'attendance') {
+      if (!isRuleEnabled(state.automationRules, 'auto-1')) {
+        return {
+          executed: false,
+          summary: 'অনুপস্থিতি অটো-ইমেইল ও এলার্ট নিয়মটি বর্তমানে নিষ্ক্রিয় (Paused) আছে। চালু করে আবার চেষ্টা করুন।',
+        };
+      }
 
-    return summary;
+      const { students: updatedStudents, updatedCount } = recalculateAttendanceRates(
+        state.students,
+        state.attendance
+      );
+
+      // Find absent students from the latest recorded attendance date
+      const sortedDates = [...new Set(state.attendance.map((a) => a.date))].sort((a, b) =>
+        b.localeCompare(a)
+      );
+      const latestDate = sortedDates[0] || todayISO();
+      const latestSheets = state.attendance.filter((a) => a.date === latestDate);
+      const absentStudentIds = new Set<string>();
+      for (const sheet of latestSheets) {
+        for (const [stuInternalId, st] of Object.entries(sheet.entries)) {
+          if (st === 'absent') absentStudentIds.add(stuInternalId);
+        }
+      }
+
+      const targetStudents = updatedStudents.filter(
+        (s) => s.status === 'active' && (absentStudentIds.has(s.id) || s.attendanceRate < 90)
+      );
+
+      const absenceRecipients: AbsenceEmailRecipient[] = targetStudents
+        .filter((s) => isValidEmail(s.guardianEmail))
+        .map((s) => ({
+          studentId: s.studentId,
+          studentName: s.name,
+          guardianName: s.guardianName,
+          guardianEmail: s.guardianEmail!.trim(),
+          className: s.className,
+          section: s.section,
+        }));
+
+      const summary =
+        `সকল শিক্ষার্থীর উপস্থিতির হার পুনরায় হিসাব করা হয়েছে (${updatedCount} জনের হার আপডেট)। ` +
+        `সর্বশেষ হাজিরা (${latestDate}) অনুযায়ী ${targetStudents.length} জন অনুপস্থিত/কম-উপস্থিত শিক্ষার্থী চিহ্নিত, ` +
+        `যাদের মধ্যে ${absenceRecipients.length} জনের ইমেইল যুক্ত আছে।`;
+
+      setState((prev) => ({
+        ...prev,
+        students: updatedStudents,
+        automationRules: bumpRule(prev.automationRules, 'auto-1'),
+        automationLogs: appendLog(
+          prev.automationLogs,
+          'attendance',
+          summary,
+          `${targetStudents.length} জন শিক্ষার্থী`
+        ),
+      }));
+
+      return {
+        executed: true,
+        summary,
+        absenceRecipients,
+        absenceDate: latestDate,
+      };
+    }
+
+    if (type === 'result') {
+      if (!isRuleEnabled(state.automationRules, 'auto-4')) {
+        return {
+          executed: false,
+          summary: 'NCTB অটো গ্রেডিং ও প্রকাশ নিয়মটি বর্তমানে নিষ্ক্রিয় (Paused) আছে। চালু করে আবার চেষ্টা করুন।',
+        };
+      }
+
+      const draftResults = state.results.filter((r) => r.status === 'draft');
+      const nextResults: ExamResult[] = state.results.map((r) => {
+        const recomputedSubjects = r.subjects.map((sub) => {
+          const fullMarks = sub.fullMarks ?? 100;
+          const { grade, gpa } = calculateNCTBGrade(sub.marks, fullMarks);
+          return { ...sub, fullMarks, grade, gpa };
+        });
+        const totalMarks = recomputedSubjects.reduce((s, sub) => s + sub.marks, 0);
+        const hasFail = recomputedSubjects.some((sub) => sub.grade === 'F');
+        const avgGpa =
+          recomputedSubjects.length > 0
+            ? recomputedSubjects.reduce((s, sub) => s + sub.gpa, 0) / recomputedSubjects.length
+            : 0;
+        const overall = calculateOverallGradeFromGPA(avgGpa, hasFail);
+        return {
+          ...r,
+          subjects: recomputedSubjects,
+          totalMarks,
+          gpa: overall.gpa,
+          grade: overall.grade,
+          status: 'published',
+        };
+      });
+
+      const summary =
+        draftResults.length > 0
+          ? `${draftResults.length}টি ড্রাফট ফলাফল NCTB গ্রেড যাচাইসহ স্বয়ংক্রিয়ভাবে প্রকাশিত (Published) হয়েছে! মোট প্রকাশিত ফলাফল: ${nextResults.length}টি।`
+          : `সবগুলো (${nextResults.length}টি) ফলাফল NCTB গ্রেড পুনঃযাচাই করা হয়েছে (কোনো অনিষ্পন্ন ড্রাফট নেই)।`;
+
+      setState((prev) => ({
+        ...prev,
+        results: nextResults,
+        automationRules: bumpRule(prev.automationRules, 'auto-4'),
+        automationLogs: appendLog(
+          prev.automationLogs,
+          'result',
+          summary,
+          `${draftResults.length}টি ড্রাফট প্রকাশিত`
+        ),
+      }));
+
+      return { executed: true, summary };
+    }
+
+    if (type === 'library') {
+      if (!isRuleEnabled(state.automationRules, 'auto-5')) {
+        return {
+          executed: false,
+          summary: 'লাইব্রেরি বিলম্ব জরিমানা অটো-ক্যালকুলেশন নিয়মটি বর্তমানে নিষ্ক্রিয় (Paused) আছে।',
+        };
+      }
+
+      const nowMs = Date.now();
+      let overdueCount = 0;
+      let totalFine = 0;
+
+      const updatedIssues = state.bookIssues.map((issue) => {
+        if (issue.returnDate) return issue;
+        const dueMs = new Date(issue.dueDate).getTime();
+        if (dueMs < nowMs) {
+          const diffDays = Math.max(1, Math.floor((nowMs - dueMs) / (1000 * 60 * 60 * 24)));
+          const fine = diffDays * 5;
+          overdueCount += 1;
+          totalFine += fine;
+          return { ...issue, fine };
+        }
+        return issue;
+      });
+
+      const summary =
+        overdueCount > 0
+          ? `মেয়াদোত্তীর্ণ ${overdueCount}টি বইয়ের জন্য ৳৫/দিন হারে মোট ৳${totalFine} বিলম্ব জরিমানা স্বয়ংক্রিয়ভাবে হিসাব ও আপডেট করা হয়েছে।`
+          : 'বর্তমানে কোনো মেয়াদোত্তীর্ণ অ-ফেরতকৃত বই নেই (জরিমানা: ৳০)।';
+
+      setState((prev) => ({
+        ...prev,
+        bookIssues: updatedIssues,
+        automationRules: bumpRule(prev.automationRules, 'auto-5'),
+        automationLogs: appendLog(
+          prev.automationLogs,
+          'library',
+          summary,
+          `${overdueCount}টি বিলম্বিত বই`
+        ),
+      }));
+
+      return { executed: true, summary };
+    }
+
+    if (type === 'admission') {
+      if (!isRuleEnabled(state.automationRules, 'auto-2')) {
+        return {
+          executed: false,
+          summary: 'ভর্তি অনুমোদন ও অটো-ইনভয়েস নিয়মটি বর্তমানে নিষ্ক্রিয় (Paused) আছে।',
+        };
+      }
+
+      const approvedApps = state.admissions.filter((a) => a.status === 'approved');
+      const existingAdmFeeStudents = new Set(
+        state.feeInvoices
+          .filter((inv) => inv.month.includes('ভর্তি ফি'))
+          .map((inv) => inv.studentId)
+      );
+      const createdInvoices: FeeInvoice[] = [];
+
+      for (const app of approvedApps) {
+        const stu = state.students.find(
+          (s) => s.name === app.applicantName && s.className === app.applyingClass
+        );
+        if (stu && !existingAdmFeeStudents.has(stu.studentId)) {
+          existingAdmFeeStudents.add(stu.studentId);
+          createdInvoices.push({
+            id: uid('fee'),
+            receiptNo: '',
+            studentId: stu.studentId,
+            studentName: stu.name,
+            className: stu.className,
+            month: 'ভর্তি ফি ২০২৬',
+            title: `নতুন ভর্তি ও সেশন ফি (${stu.className})`,
+            amount: 3500,
+            paidAmount: 0,
+            status: 'due',
+            dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+          });
+        }
+      }
+
+      const summary =
+        createdInvoices.length > 0
+          ? `অনুমোদিত শিক্ষার্থীদের জন্য ${createdInvoices.length}টি বকেয়া ভর্তি ফি ইনভয়েস অটো-জেনারেট করা হয়েছে।`
+          : 'সকল অনুমোদিত শিক্ষার্থীর ভর্তি ইনভয়েস ইতিমধ্যেই সিঙ্কড আছে।';
+
+      setState((prev) => ({
+        ...prev,
+        feeInvoices: [...createdInvoices, ...prev.feeInvoices],
+        automationRules: bumpRule(prev.automationRules, 'auto-2'),
+        automationLogs: appendLog(
+          prev.automationLogs,
+          'admission',
+          summary,
+          `${createdInvoices.length}টি ইনভয়েস`
+        ),
+      }));
+
+      return { executed: true, summary };
+    }
+
+    const summary = 'সিস্টেম অটোমেশন টাস্ক সম্পন্ন হয়েছে।';
+    return { executed: true, summary };
+  };
+
+  const runAllActiveAutomations: SchoolContextValue['runAllActiveAutomations'] = () => {
+    const types: AutomationLogType[] = ['attendance', 'fee', 'result', 'library', 'admission'];
+    const summaries: string[] = [];
+    let absenceRecipients: AbsenceEmailRecipient[] = [];
+    let absenceDate: string | undefined;
+    let feeRecipients: FeeEmailRecipient[] = [];
+    let executedAny = false;
+
+    for (const t of types) {
+      const res = runAutomationAction(t);
+      if (res.executed) {
+        executedAny = true;
+        summaries.push(res.summary);
+        if (res.absenceRecipients?.length) {
+          absenceRecipients = res.absenceRecipients;
+          absenceDate = res.absenceDate;
+        }
+        if (res.feeRecipients?.length) {
+          feeRecipients = res.feeRecipients;
+        }
+      }
+    }
+
+    return {
+      executed: executedAny,
+      summary: executedAny
+        ? `সকল সক্রিয় অটোমেশন সম্পন্ন: ${summaries.length}টি মডিউল চালানো হয়েছে।`
+        : 'কোনো অটোমেশন নিয়ম সক্রিয় নেই। অনুগ্রহ করে অন্তত একটি নিয়ম চালু করুন।',
+      absenceRecipients,
+      absenceDate,
+      feeRecipients,
+    };
   };
 
   const resetDemoData: SchoolContextValue['resetDemoData'] = () => {
     localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(AUTH_CREDS_KEY);
-    setCredentials({ ...DEFAULT_CREDENTIALS });
     setState(getDefaultState());
   };
 
   const value: SchoolContextValue = {
     ...state,
-    authUser,
-    login,
-    logout,
-    changePassword,
-    resetUserPassword,
     submitAdmission,
     approveAdmission,
     rejectAdmission,
@@ -1169,6 +1321,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteEvent,
     toggleAutomationRule,
     runAutomationAction,
+    runAllActiveAutomations,
+    appendSystemLog,
     resetDemoData,
   };
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Cpu,
   Zap,
@@ -9,13 +9,19 @@ import {
   Clock,
   Activity,
   AlertTriangle,
+  Mail,
+  RefreshCw,
 } from 'lucide-react';
-import { AutomationLogType } from '../../types/school';
-import { useSchool } from '../../context/SchoolContext';
+import { AutomationLogType, EmailOutboxEntry } from '../../types/school';
+import { AutomationActionResult, useSchool } from '../../context/SchoolContext';
+
+interface AutomationCenterProps {
+  authToken: string | null;
+}
 
 const LOG_TYPE_META: Record<AutomationLogType, { label: string; badge: string }> = {
   admission: { label: 'ভর্তি অটোমেশন', badge: 'bg-blue-100 text-blue-800' },
-  attendance: { label: 'হাজিরা এলার্ট', badge: 'bg-emerald-100 text-emerald-800' },
+  attendance: { label: 'হাজিরা ও ইমেইল', badge: 'bg-emerald-100 text-emerald-800' },
   fee: { label: 'ফি ও বিলিং', badge: 'bg-amber-100 text-amber-800' },
   result: { label: 'ফলাফল ও GPA', badge: 'bg-purple-100 text-purple-800' },
   library: { label: 'লাইব্রেরি জরিমানা', badge: 'bg-teal-100 text-teal-800' },
@@ -30,36 +36,45 @@ const MANUAL_TRIGGERS: {
 }[] = [
   {
     type: 'fee',
-    title: 'বকেয়া ফি রিমাইন্ডার',
-    desc: 'সকল বকেয়া অভিভাবককে SMS/ইমেইল',
+    title: 'মাসিক ফি তৈরি ও ইমেইল রিমাইন্ডার',
+    desc: 'চলতি মাসের ইনভয়েস তৈরি ও বকেয়া অভিভাবকদের ইমেইল',
     color: 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-950',
   },
   {
     type: 'attendance',
-    title: 'অনুপস্থিতি অভিভাবক এলার্ট',
-    desc: 'কম উপস্থিতি (<৯০%) রিপোর্ট প্রেরণ',
+    title: 'উপস্থিতির হার আপডেট ও অনুপস্থিতি ইমেইল',
+    desc: 'সকল শিক্ষার্থীর হার পুনঃহিসাব ও অনুপস্থিত অভিভাবককে ইমেইল',
     color: 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-950',
   },
   {
     type: 'result',
-    title: 'ফলাফল ও মার্কশিট প্রকাশ',
-    desc: 'প্রকাশিত ফলাফলের লিংক প্রেরণ',
+    title: 'ড্রাফট ফলাফল যাচাই ও প্রকাশ',
+    desc: 'NCTB গ্রেড পুনঃযাচাই করে ড্রাফট ফলাফল প্রকাশ',
     color: 'border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-950',
   },
   {
     type: 'library',
-    title: 'লাইব্রেরি বিলম্ব নোটিশ',
-    desc: 'মেয়াদোত্তীর্ণ বইয়ের অটো-রিমাইন্ডার',
+    title: 'লাইব্রেরি বিলম্ব জরিমানা হিসাব',
+    desc: 'মেয়াদোত্তীর্ণ বইয়ে ৳৫/দিন হারে লাইভ জরিমানা আপডেট',
     color: 'border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-950',
+  },
+  {
+    type: 'admission',
+    title: 'অনুমোদিত ভর্তি ইনভয়েস সিঙ্ক',
+    desc: 'বাকি থাকা অনুমোদিত শিক্ষার্থীদের ভর্তি ফি ইনভয়েস তৈরি',
+    color: 'border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-950',
   },
 ];
 
-export function AutomationCenter() {
+export function AutomationCenter({ authToken }: AutomationCenterProps) {
   const {
+    settings,
     automationRules,
     automationLogs,
     toggleAutomationRule,
     runAutomationAction,
+    runAllActiveAutomations,
+    appendSystemLog,
     resetDemoData,
   } = useSchool();
 
@@ -67,6 +82,36 @@ export function AutomationCenter() {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [runningType, setRunningType] = useState<AutomationLogType | 'all' | null>(null);
+
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+  const [fromAddress, setFromAddress] = useState<string>('');
+  const [emailOutbox, setEmailOutbox] = useState<EmailOutboxEntry[]>([]);
+  const [loadingEmailStatus, setLoadingEmailStatus] = useState(false);
+
+  const refreshEmailStatus = useCallback(async () => {
+    if (!authToken) return;
+    setLoadingEmailStatus(true);
+    try {
+      const res = await fetch('/api/automation/email-status', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSmtpConfigured(Boolean(data.configured));
+        setFromAddress(data.fromAddress || '');
+        setEmailOutbox(Array.isArray(data.outbox) ? data.outbox : []);
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setLoadingEmailStatus(false);
+    }
+  }, [authToken]);
+
+  useEffect(() => {
+    refreshEmailStatus();
+  }, [refreshEmailStatus]);
 
   const enabledCount = useMemo(
     () => automationRules.filter((r) => r.enabled).length,
@@ -91,9 +136,102 @@ export function AutomationCenter() {
     });
   }, [automationLogs, typeFilter, search]);
 
-  const handleManualRun = (type: AutomationLogType) => {
-    const summary = runAutomationAction(type);
-    setToast(summary);
+  const dispatchEmailsFromResult = async (result: AutomationActionResult): Promise<string[]> => {
+    const notes: string[] = [];
+    if (!authToken) return notes;
+
+    if (result.absenceRecipients && result.absenceRecipients.length > 0) {
+      try {
+        const res = await fetch('/api/automation/send-absence-emails', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            schoolName: settings.nameBn,
+            date: result.absenceDate,
+            recipients: result.absenceRecipients,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const msg = data.smtpConfigured
+            ? `অনুপস্থিতি অটো-ইমেইল: ${data.sentCount} জন অভিভাবককে পাঠানো হয়েছে${data.failedCount > 0 ? ` (${data.failedCount}টি ব্যর্থ)` : ''}।`
+            : `SMTP কনফিগার না থাকায় ${data.queuedCount}টি অনুপস্থিতি ইমেইল আউটবক্সে সংরক্ষিত হয়েছে।`;
+          notes.push(msg);
+          appendSystemLog(
+            'attendance',
+            msg,
+            result.absenceRecipients.map((r) => r.guardianEmail).join(', ')
+          );
+        } else {
+          notes.push(data.error || 'অনুপস্থিতি ইমেইল পাঠাতে ব্যর্থ।');
+        }
+      } catch {
+        notes.push('অনুপস্থিতি ইমেইল সার্ভারে সংযোগ ব্যর্থ।');
+      }
+    }
+
+    if (result.feeRecipients && result.feeRecipients.length > 0) {
+      try {
+        const res = await fetch('/api/automation/send-fee-reminders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            schoolName: settings.nameBn,
+            recipients: result.feeRecipients,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const msg = data.smtpConfigured
+            ? `ফি রিমাইন্ডার অটো-ইমেইল: ${data.sentCount} জন অভিভাবককে পাঠানো হয়েছে${data.failedCount > 0 ? ` (${data.failedCount}টি ব্যর্থ)` : ''}।`
+            : `SMTP কনফিগার না থাকায় ${data.queuedCount}টি ফি রিমাইন্ডার ইমেইল আউটবক্সে সংরক্ষিত হয়েছে।`;
+          notes.push(msg);
+          appendSystemLog(
+            'fee',
+            msg,
+            result.feeRecipients.map((r) => r.guardianEmail).join(', ')
+          );
+        } else {
+          notes.push(data.error || 'ফি রিমাইন্ডার ইমেইল পাঠাতে ব্যর্থ।');
+        }
+      } catch {
+        notes.push('ফি রিমাইন্ডার ইমেইল সার্ভারে সংযোগ ব্যর্থ।');
+      }
+    }
+
+    if (notes.length > 0) {
+      await refreshEmailStatus();
+    }
+
+    return notes;
+  };
+
+  const handleManualRun = async (type: AutomationLogType) => {
+    setRunningType(type);
+    try {
+      const result = runAutomationAction(type);
+      const emailNotes = await dispatchEmailsFromResult(result);
+      setToast([result.summary, ...emailNotes].join(' '));
+    } finally {
+      setRunningType(null);
+    }
+  };
+
+  const handleRunAll = async () => {
+    setRunningType('all');
+    try {
+      const result = runAllActiveAutomations();
+      const emailNotes = await dispatchEmailsFromResult(result);
+      setToast([result.summary, ...emailNotes].join(' '));
+    } finally {
+      setRunningType(null);
+    }
   };
 
   const handleConfirmReset = () => {
@@ -106,21 +244,37 @@ export function AutomationCenter() {
     <div className="space-y-6">
       {/* Header Banner */}
       <div className="rounded-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 p-5 sm:p-6 text-white shadow-lg">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/30 px-3 py-1 text-xs font-bold text-amber-200 mb-2">
-              <Cpu className="h-3.5 w-3.5" />
-              ফুল অটোমেশন সেন্টার (School Automation Engine)
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/30 px-3 py-1 text-xs font-bold text-amber-200">
+                <Cpu className="h-3.5 w-3.5" />
+                ফুল অটোমেশন সেন্টার (School Automation Engine)
+              </div>
+              {smtpConfigured !== null && (
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold border ${
+                    smtpConfigured
+                      ? 'bg-emerald-400/20 border-emerald-300/30 text-emerald-100'
+                      : 'bg-amber-500/20 border-amber-300/30 text-amber-100'
+                  }`}
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {smtpConfigured
+                    ? `লাইভ SMTP সক্রিয় (${fromAddress})`
+                    : 'আউটবক্স মোড — আসল ইমেইলের জন্য Secrets-এ SMTP যোগ করুন'}
+                </div>
+              )}
             </div>
             <h2 className="text-xl sm:text-2xl font-bold">
-              স্বয়ংক্রিয় স্কুল অপারেশন ও অডিট লগ
+              স্বয়ংক্রিয় স্কুল অপারেশন, ইমেইল ও অডিট লগ
             </h2>
             <p className="text-sm text-emerald-100/90 mt-1">
-              ভর্তি, হাজিরা SMS, মাসিক ফি বিলিং, NCTB গ্রেডিং এবং লাইব্রেরি জরিমানা — সবকিছু এক জায়গা থেকে নিয়ন্ত্রণ করুন।
+              ভর্তি ইনভয়েস, অনুপস্থিতি অটো-ইমেইল, মাসিক ফি বিলিং, ড্রাফট ফলাফল প্রকাশ এবং লাইব্রেরি জরিমানা — সবকিছু আসল ডেটার সাথে যুক্ত।
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <div className="rounded-xl bg-white/10 border border-white/15 px-4 py-2.5 text-center">
               <div className="text-xl font-bold text-amber-300">
                 {enabledCount}/{automationRules.length}
@@ -131,6 +285,15 @@ export function AutomationCenter() {
               <div className="text-xl font-bold text-white">{totalRuns}</div>
               <div className="text-[11px] text-emerald-100">মোট অটো-রান</div>
             </div>
+            <button
+              type="button"
+              disabled={runningType !== null}
+              onClick={handleRunAll}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 px-4 py-3 text-xs sm:text-sm font-bold text-emerald-950 transition shadow-sm"
+            >
+              <Play className="h-4 w-4" />
+              {runningType === 'all' ? 'চালানো হচ্ছে...' : 'সব সক্রিয় অটোমেশন চালান'}
+            </button>
           </div>
         </div>
       </div>
@@ -140,7 +303,7 @@ export function AutomationCenter() {
         <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-            <span className="font-medium">{toast}</span>
+            <span className="font-medium leading-relaxed">{toast}</span>
           </div>
           <button
             onClick={() => setToast(null)}
@@ -155,7 +318,7 @@ export function AutomationCenter() {
       <div>
         <h3 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
           <Activity className="h-4 w-4 text-emerald-700" />
-          স্বয়ংক্রিয় ওয়ার্কফ্লো নিয়মসমূহ
+          স্বয়ংক্রিয় ওয়ার্কফ্লো নিয়মসমূহ (টগল করলে সরাসরি সিস্টেমের কাজে প্রভাব পড়বে)
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {automationRules.map((rule) => (
@@ -222,27 +385,117 @@ export function AutomationCenter() {
               এক ক্লিকে ম্যানুয়াল অটোমেশন ট্রিগার
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              তাৎক্ষণিকভাবে যেকোনো অটোমেশন টাস্ক চালিয়ে অডিট লগ পরীক্ষা করুন।
+              প্রতিটি বাটন সংশ্লিষ্ট আসল ডেটা (মাসিক ইনভয়েস, উপস্থিতির হার, ড্রাফট ফলাফল, লাইব্রেরি জরিমানা ও অটো-ইমেইল) আপডেট করে।
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          {MANUAL_TRIGGERS.map((tr) => (
-            <button
-              key={tr.type}
-              onClick={() => handleManualRun(tr.type)}
-              className={`rounded-xl border p-4 text-left transition flex flex-col justify-between gap-2 ${tr.color}`}
-            >
-              <div>
-                <div className="font-bold text-sm">{tr.title}</div>
-                <div className="text-xs opacity-80 mt-0.5">{tr.desc}</div>
-              </div>
-              <div className="inline-flex items-center gap-1 text-xs font-bold mt-1">
-                <Play className="h-3.5 w-3.5" /> এখনই চালান
-              </div>
-            </button>
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 pt-1">
+          {MANUAL_TRIGGERS.map((tr) => {
+            const isBusy = runningType === tr.type || runningType === 'all';
+            return (
+              <button
+                key={tr.type}
+                type="button"
+                disabled={runningType !== null}
+                onClick={() => handleManualRun(tr.type)}
+                className={`rounded-xl border p-4 text-left transition flex flex-col justify-between gap-2 disabled:opacity-60 ${tr.color}`}
+              >
+                <div>
+                  <div className="font-bold text-sm">{tr.title}</div>
+                  <div className="text-xs opacity-80 mt-0.5">{tr.desc}</div>
+                </div>
+                <div className="inline-flex items-center gap-1 text-xs font-bold mt-1">
+                  <Play className="h-3.5 w-3.5" />
+                  {isBusy ? 'চলছে...' : 'এখনই চালান'}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Email Outbox / SMTP Status */}
+      <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Mail className="h-4 w-4 text-emerald-700" />
+              অটো-ইমেইল ডেলিভারি ও আউটবক্স ({emailOutbox.length})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {smtpConfigured
+                ? `লাইভ SMTP সার্ভার (${fromAddress}) থেকে পাঠানো ইমেইল রেকর্ড।`
+                : 'লাইভ ইমেইল পাঠাতে Settings → Secrets-এ SMTP_HOST, SMTP_PORT, SMTP_USER এবং SMTP_PASS যোগ করুন। বর্তমানে সব অটো-ইমেইল নিরাপদে আউটবক্সে সংরক্ষিত হচ্ছে।'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={refreshEmailStatus}
+            disabled={loadingEmailStatus}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingEmailStatus ? 'animate-spin' : ''}`} />
+            রিফ্রেশ করুন
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
+                <th className="py-3 px-4">সময়</th>
+                <th className="py-3 px-4">প্রাপক (ইমেইল)</th>
+                <th className="py-3 px-4">শিক্ষার্থী</th>
+                <th className="py-3 px-4">ধরন ও বিষয়</th>
+                <th className="py-3 px-4">অবস্থা</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {emailOutbox.map((entry) => (
+                <tr key={entry.id} className="hover:bg-slate-50/70">
+                  <td className="py-3 px-4 text-xs text-slate-500 font-latin whitespace-nowrap">
+                    {entry.timestamp.slice(0, 16).replace('T', ' ')}
+                  </td>
+                  <td className="py-3 px-4 text-xs font-latin font-semibold text-slate-800 whitespace-nowrap">
+                    {entry.to}
+                  </td>
+                  <td className="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                    {entry.studentName}
+                  </td>
+                  <td className="py-3 px-4 text-xs text-slate-700">
+                    <span className="font-bold text-slate-900">[{entry.category}]</span>{' '}
+                    {entry.subject}
+                    {entry.error && (
+                      <div className="text-[11px] text-rose-600 mt-0.5">{entry.error}</div>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    {entry.status === 'sent' ? (
+                      <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-semibold">
+                        পাঠানো হয়েছে
+                      </span>
+                    ) : entry.status === 'queued_no_smtp' ? (
+                      <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-semibold">
+                        আউটবক্সে সংরক্ষিত (SMTP নেই)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-semibold">
+                        ব্যর্থ
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {emailOutbox.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500 text-sm">
+                    এখনো কোনো অটো-ইমেইল পাঠানো হয়নি। হাজিরা বা ফি অটোমেশন চালালে এখানে রেকর্ড দেখা যাবে।
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

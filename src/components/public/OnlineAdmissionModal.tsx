@@ -15,6 +15,7 @@ import {
   School,
   ArrowRight,
   FileCheck2,
+  Mail,
 } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext';
 import { AdmissionApplication, SCHOOL_CLASSES } from '../../types/school';
@@ -34,6 +35,7 @@ export function OnlineAdmissionModal({ isOpen, onClose }: OnlineAdmissionModalPr
   const [dob, setDob] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
   const [previousSchool, setPreviousSchool] = useState('');
   const [address, setAddress] = useState('');
   const [formError, setFormError] = useState('');
@@ -63,6 +65,7 @@ export function OnlineAdmissionModal({ isOpen, onClose }: OnlineAdmissionModalPr
       applyingClass,
       guardianName: guardianName.trim(),
       guardianPhone: guardianPhone.trim(),
+      guardianEmail: guardianEmail.trim() || undefined,
       previousSchool: previousSchool.trim() || 'প্রযোজ্য নয় (প্রথম ভর্তি)',
       dob,
       address: address.trim(),
@@ -73,6 +76,7 @@ export function OnlineAdmissionModal({ isOpen, onClose }: OnlineAdmissionModalPr
     setDob('');
     setGuardianName('');
     setGuardianPhone('');
+    setGuardianEmail('');
     setPreviousSchool('');
     setAddress('');
   };
@@ -370,6 +374,19 @@ export function OnlineAdmissionModal({ isOpen, onClose }: OnlineAdmissionModalPr
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 font-latin focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none transition"
                     />
                   </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">
+                      অভিভাবকের ইমেইল (ঐচ্ছিক — হাজিরা ও ফলাফল নোটিফিকেশনের জন্য)
+                    </label>
+                    <input
+                      type="email"
+                      value={guardianEmail}
+                      onChange={(e) => setGuardianEmail(e.target.value)}
+                      placeholder="guardian@example.com"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 font-latin focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none transition"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -517,6 +534,15 @@ export function OnlineAdmissionModal({ isOpen, onClose }: OnlineAdmissionModalPr
                           <span className="text-slate-500">ঠিকানা:</span> {foundApp.address}
                         </span>
                       </div>
+                      {foundApp.guardianEmail && (
+                        <div className="flex items-center gap-2 text-slate-700 sm:col-span-2">
+                          <Mail className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <span className="font-latin">
+                            <span className="text-slate-500 font-bengali">ইমেইল:</span>{' '}
+                            {foundApp.guardianEmail}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {foundApp.status === 'approved' && (

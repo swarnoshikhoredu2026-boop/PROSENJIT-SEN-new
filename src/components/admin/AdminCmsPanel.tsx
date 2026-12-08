@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Globe,
   Megaphone,
@@ -10,19 +10,22 @@ import {
   Pin,
   CheckCircle2,
   KeyRound,
-  AlertCircle,
 } from 'lucide-react';
 import {
   NOTICE_CATEGORIES,
   NoticeCategory,
   PRIMARY_SUBJECTS,
-  UserRole,
 } from '../../types/school';
 import { useSchool } from '../../context/SchoolContext';
+import { normalizePhone } from '../../utils/phone';
 
 type CmsTab = 'settings' | 'notices' | 'teachers' | 'events';
 
-export function AdminCmsPanel() {
+interface AdminCmsPanelProps {
+  authToken: string | null;
+}
+
+export function AdminCmsPanel({ authToken }: AdminCmsPanelProps) {
   const {
     settings,
     notices,
@@ -35,18 +38,10 @@ export function AdminCmsPanel() {
     deleteTeacher,
     addEvent,
     deleteEvent,
-    changePassword,
   } = useSchool();
 
   const [activeTab, setActiveTab] = useState<CmsTab>('settings');
   const [toast, setToast] = useState<string | null>(null);
-
-  // Change Password form
-  const [pwRole, setPwRole] = useState<UserRole>('admin');
-  const [currentPw, setCurrentPw] = useState('');
-  const [newPw, setNewPw] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
-  const [pwError, setPwError] = useState<string | null>(null);
 
   // Settings local state
   const [formSettings, setFormSettings] = useState({
@@ -79,6 +74,27 @@ export function AdminCmsPanel() {
   const [tQual, setTQual] = useState('স্নাতকোত্তর (বি.এড)');
   const [tPhone, setTPhone] = useState('');
   const [tEmail, setTEmail] = useState('');
+  const [tPassword, setTPassword] = useState('');
+
+  // Teacher login credentials status
+  const [configuredPhones, setConfiguredPhones] = useState<string[]>([]);
+  const [pwEditTeacherId, setPwEditTeacherId] = useState<string | null>(null);
+  const [pwEditValue, setPwEditValue] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+
+  useEffect(() => {
+    if (!authToken || activeTab !== 'teachers') return;
+    fetch('/api/auth/teachers', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.configuredPhones)) {
+          setConfiguredPhones(data.configuredPhones);
+        }
+      })
+      .catch(() => {});
+  }, [authToken, activeTab]);
 
   // Event form
   const [eTitle, setETitle] = useState('');
@@ -92,28 +108,6 @@ export function AdminCmsPanel() {
     e.preventDefault();
     updateSettings(formSettings);
     setToast('বিদ্যালয়ের তথ্য সফলভাবে হালনাগাদ হয়েছে! পাবলিক ওয়েবসাইটে তাৎক্ষণিক প্রতিফলিত হবে।');
-  };
-
-  const handleChangePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError(null);
-    if (newPw.length < 4) {
-      setPwError('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
-      return;
-    }
-    if (newPw !== confirmPw) {
-      setPwError('নতুন পাসওয়ার্ড ও নিশ্চিতকরণ পাসওয়ার্ড মেলেনি।');
-      return;
-    }
-    const res = changePassword(pwRole, currentPw, newPw);
-    if (!res.ok) {
-      setPwError(res.error || 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
-      return;
-    }
-    setCurrentPw('');
-    setNewPw('');
-    setConfirmPw('');
-    setToast('পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!');
   };
 
   const handleAddNotice = (e: React.FormEvent) => {
@@ -131,23 +125,111 @@ export function AdminCmsPanel() {
     setToast('নতুন নোটিশ প্রকাশিত হয়েছে! পাবলিক নিউজ টিকার ও নোটিশ বোর্ডে যুক্ত হয়েছে।');
   };
 
-  const handleAddTeacher = (e: React.FormEvent) => {
+  const handleAddTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tName.trim()) return;
-    addTeacher({
+    const phoneVal = tPhone.trim() || '01700-000000';
+    const created = addTeacher({
       name: tName.trim(),
       designation: tDesignation.trim() || 'সহকারী শিক্ষক',
       subject: tSubject,
       qualification: tQual.trim(),
-      phone: tPhone.trim() || '01700-000000',
+      phone: phoneVal,
       email: tEmail.trim() || 'teacher@school.edu.bd',
       joinDate: new Date().toISOString().slice(0, 10),
       status: 'active',
     });
+
+    if (authToken && tPassword.trim().length >= 6 && normalizePhone(phoneVal).length >= 10) {
+      try {
+        const res = await fetch('/api/auth/teachers/password', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            id: created.id,
+            name: created.name,
+            phone: phoneVal,
+            password: tPassword.trim(),
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setConfiguredPhones((prev) =>
+            prev.includes(data.phone) ? prev : [...prev, data.phone]
+          );
+        }
+      } catch {
+        // ignore network error; admin can set password from card
+      }
+    }
+
     setTName('');
     setTPhone('');
     setTEmail('');
+    setTPassword('');
     setToast('নতুন শিক্ষকের প্রোফাইল সফলভাবে যুক্ত হয়েছে।');
+  };
+
+  const handleSetTeacherPassword = async (
+    teacherId: string,
+    teacherName: string,
+    teacherPhone: string
+  ) => {
+    if (!authToken) return;
+    if (pwEditValue.trim().length < 6) {
+      setToast('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await fetch('/api/auth/teachers/password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          id: teacherId,
+          name: teacherName,
+          phone: teacherPhone,
+          password: pwEditValue.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error || 'পাসওয়ার্ড সংরক্ষণ করা যায়নি।');
+        return;
+      }
+      setConfiguredPhones((prev) =>
+        prev.includes(data.phone) ? prev : [...prev, data.phone]
+      );
+      setPwEditTeacherId(null);
+      setPwEditValue('');
+      setToast(`${teacherName}-এর শিক্ষক পোর্টাল পাসওয়ার্ড সফলভাবে সেট হয়েছে।`);
+    } catch {
+      setToast('সার্ভারের সাথে সংযোগ করতে সমস্যা হয়েছে।');
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  const handleDeleteTeacher = async (teacherId: string, teacherPhone: string) => {
+    deleteTeacher(teacherId);
+    const norm = normalizePhone(teacherPhone);
+    if (authToken && norm) {
+      try {
+        await fetch(`/api/auth/teachers/${encodeURIComponent(norm)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        setConfiguredPhones((prev) => prev.filter((p) => p !== norm));
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const handleAddEvent = (e: React.FormEvent) => {
@@ -224,7 +306,6 @@ export function AdminCmsPanel() {
 
       {/* 1. Settings Tab */}
       {activeTab === 'settings' && (
-        <div className="space-y-6">
         <form
           onSubmit={handleSaveSettings}
           className="rounded-2xl bg-white p-6 border border-slate-200 shadow-sm space-y-5"
@@ -355,98 +436,6 @@ export function AdminCmsPanel() {
             </button>
           </div>
         </form>
-
-        {/* Change Password Card */}
-        <form
-          onSubmit={handleChangePassword}
-          className="rounded-2xl bg-white p-6 border border-slate-200 shadow-sm space-y-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F1F0FF] text-indigo-700">
-              <KeyRound className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                পাসওয়ার্ড পরিবর্তন (Change Password)
-              </h3>
-              <p className="text-xs text-slate-500">
-                পোর্টাল লগইনের নিরাপত্তা বজায় রাখতে যেকোনো ভূমিকার পাসওয়ার্ড আপডেট করুন।
-              </p>
-            </div>
-          </div>
-
-          {pwError && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {pwError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">অ্যাকাউন্ট ভূমিকা</label>
-              <select
-                value={pwRole}
-                onChange={(e) => setPwRole(e.target.value as UserRole)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-              >
-                <option value="admin">অ্যাডমিন (admin)</option>
-                <option value="teacher">শিক্ষক (teacher)</option>
-                <option value="student">শিক্ষার্থী / অভিভাবক (student)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                বর্তমান পাসওয়ার্ড *
-              </label>
-              <input
-                type="password"
-                required
-                value={currentPw}
-                onChange={(e) => setCurrentPw(e.target.value)}
-                placeholder="বর্তমান পাসওয়ার্ড"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                নতুন পাসওয়ার্ড *
-              </label>
-              <input
-                type="password"
-                required
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                placeholder="কমপক্ষে ৪ অক্ষর"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                পাসওয়ার্ড নিশ্চিত করুন *
-              </label>
-              <input
-                type="password"
-                required
-                value={confirmPw}
-                onChange={(e) => setConfirmPw(e.target.value)}
-                placeholder="পুনরায় লিখুন"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition"
-            >
-              <KeyRound className="h-4 w-4" />
-              পাসওয়ার্ড আপডেট করুন
-            </button>
-          </div>
-        </form>
-        </div>
       )}
 
       {/* 2. Notices Tab */}
@@ -629,6 +618,18 @@ export function AdminCmsPanel() {
                 />
               </div>
             </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                পোর্টাল লগইন পাসওয়ার্ড (ঐচ্ছিক, কমপক্ষে ৬ অক্ষর)
+              </label>
+              <input
+                type="password"
+                value={tPassword}
+                onChange={(e) => setTPassword(e.target.value)}
+                placeholder="শিক্ষক লগইনের জন্য পাসওয়ার্ড দিন"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
             <button
               type="submit"
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white transition"
@@ -639,28 +640,91 @@ export function AdminCmsPanel() {
           </form>
 
           <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
-            {teachers.map((t) => (
-              <div
-                key={t.id}
-                className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="font-bold text-slate-900">{t.name}</div>
-                  <div className="text-xs font-semibold text-emerald-700">
-                    {t.designation} • {t.subject}
-                  </div>
-                  <div className="text-xs text-slate-500">{t.qualification}</div>
-                  <div className="text-xs text-slate-500 font-latin">{t.phone}</div>
-                </div>
-                <button
-                  onClick={() => deleteTeacher(t.id)}
-                  className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 shrink-0"
-                  title="মুছে ফেলুন"
+            {teachers.map((t) => {
+              const normPhone = normalizePhone(t.phone);
+              const hasPassword = configuredPhones.includes(normPhone);
+              const isEditingPw = pwEditTeacherId === t.id;
+
+              return (
+                <div
+                  key={t.id}
+                  className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-3"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-bold text-slate-900">{t.name}</div>
+                      <div className="text-xs font-semibold text-emerald-700">
+                        {t.designation} • {t.subject}
+                      </div>
+                      <div className="text-xs text-slate-500">{t.qualification}</div>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <span className="text-xs text-slate-600 font-latin">{t.phone}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            hasPassword
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {hasPassword ? 'লগইন সক্রিয়' : 'পাসওয়ার্ড সেট নেই'}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteTeacher(t.id, t.phone)}
+                      className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 shrink-0"
+                      title="মুছে ফেলুন"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {isEditingPw ? (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <input
+                        type="password"
+                        value={pwEditValue}
+                        onChange={(e) => setPwEditValue(e.target.value)}
+                        placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={pwSaving}
+                          onClick={() => handleSetTeacherPassword(t.id, t.name, t.phone)}
+                          className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          {pwSaving ? 'সংরক্ষণ...' : 'সংরক্ষণ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwEditTeacherId(null);
+                            setPwEditValue('');
+                          }}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        >
+                          বাতিল
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPwEditTeacherId(t.id);
+                        setPwEditValue('');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-800 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {hasPassword ? 'পাসওয়ার্ড পরিবর্তন' : 'পাসওয়ার্ড সেট করুন'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
